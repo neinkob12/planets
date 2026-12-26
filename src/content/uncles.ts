@@ -25,7 +25,7 @@ export const UNCLES: Record<UncleId, UncleDef> = {
     ],
   },
   stefan: {
-    id: 'stefan', name: 'Stefan', title: 'Oligarch and Editor in Chief of The Stefan Times', planet: 'Chateau Stefan', color: '#d9a8ff',
+    id: 'stefan', name: 'Count Stefan', title: 'Oligarch and Editor in Chief of The Stefan Times', planet: 'Chateau Stefan', color: '#d9a8ff',
     greetings: [
       'Breaking news: you are standing on my carpet. More at eight.',
       'Welcome! I plan to destroy everyone, but first we let the wine breathe.',
@@ -48,7 +48,7 @@ export const UNCLES: Record<UncleId, UncleDef> = {
     ],
   },
   florian: {
-    id: 'florian', name: 'Florian', title: 'Pirate Captain of the Sticky Fingers', planet: 'Ahoi Cove', color: '#4fe8c4',
+    id: 'florian', name: 'Captain Flo', title: 'Pirate Captain of the Sticky Fingers', planet: 'Ahoi Cove', color: '#4fe8c4',
     greetings: [
       'Ahoi! Fist bump! Do not check your pockets yet.',
       'Ahoi ahoi! Bring it in, knuckles first. Nice ring, by the way. It is mine now.',

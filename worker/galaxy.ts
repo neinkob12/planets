@@ -249,6 +249,7 @@ export class Galaxy extends DurableObject<Env> {
     return {
       now, game: { id: g.id, code: g.code, name: g.name, status: g.status, teams: !!g.teams, hours: g.hours, turn: g.turn, deadline: g.deadline, host: g.host === me.id },
       seats: seats.map(s => ({ seat: s.seat, name: s.name, human: !!s.user, ready: !!s.ready })), me: seat.seat, chat,
+      ...(this.env.HELPER_NAMES ? { helpers: JSON.parse(this.env.HELPER_NAMES) } : {}),
       ...(fresh ? { view: viewFor(JSON.parse(g.state!), seat.seat), orders: JSON.parse(seat.orders ?? '[]') } : {}),
     };
   }

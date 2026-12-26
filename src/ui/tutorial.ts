@@ -24,7 +24,7 @@ const flyAt = (c: Ctx, type: string) => c.aiming.length ? null : on(c, type) ? `
 const flyPlanet = (c: Ctx, type: string, to?: Planet) => c.aiming.length ? to?.id ?? null : on(c, type) || (c.sel?.kind === 'planet' && c.sel.id === mine(c, type)?.at) ? null : mine(c, type)?.at ?? null;
 
 export const STEPS: Step[] = [
-  { text: 'Ahoi! I am Florian. I will teach you to run an empire, and I will only steal a little. The goal: own enough planets and hold them for 3 turns.' },
+  { text: 'Ahoi! I am Captain Flo. I will teach you to run an empire, and I will only steal a little. The goal: own enough planets and hold them for 3 turns.' },
   { text: 'This is the star map. The blue area is what you can see. Drag to move, scroll or pinch to zoom. The planet with your color is home. Tap it.', planet: c => home(c)?.id ?? null, done: c => c.sel?.kind === 'planet' && c.sel.id === home(c)?.id },
   { text: 'Here you see what the planet has. Your Freighter is in orbit. Tap it.', at: c => `[data-a="ship:${mine(c, 'freighter')?.id}"]`, planet: c => c.sel ? null : home(c)?.id ?? null, done: c => on(c, 'freighter') },
   { text: 'New planets need people. Press Fill next to Colonists.', at: c => on(c, 'freighter') ? '[data-a*=":colonists:"].fill' : flyAt(c, 'freighter'), planet: c => flyPlanet(c, 'freighter'), done: c => (mine(c, 'freighter')?.colonists ?? 0) > 0 },

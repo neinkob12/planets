@@ -1,7 +1,8 @@
 // Screens and calls for playing online: account, game list, lobby.
-import type { GameState, Order } from '../engine/types.ts';
+import type { GameState, HelperId, Order } from '../engine/types.ts';
 import { esc } from './html.ts';
 import { lang, langSwitch, T, tr } from './lang.ts';
+import { setNames } from './names.ts';
 
 /** Only the real website has a server behind it. */
 export const ONLINE = import.meta.env.VITE_ONLINE === '1';
@@ -12,6 +13,7 @@ let token = store.get(KEY);
 export interface SeatInfo { seat: number; name: string; human: boolean; ready: boolean }
 export interface Chat { id: number; seat: number; name: string; body: string; secret: boolean; at: number }
 export interface GameInfo {
+  helpers?: Partial<Record<HelperId, string>>;
   now: number; me: number; seats: SeatInfo[]; chat: Chat[]; view?: GameState; orders?: Order[];
   game: { id: string; code: string; name: string; status: 'lobby' | 'active' | 'done'; teams: boolean; hours: number; turn: number; deadline: number; host: boolean };
 }
@@ -136,7 +138,7 @@ document.addEventListener('click', async e => {
     if (cmd === 'list') return await online(open);
     if (cmd === 'play') return open(id);
     if (cmd === 'lobby') return await lobby(id);
-    if (cmd === 'logout') { await api('logout').catch(() => {}); loggedIn(''); return account(); }
+    if (cmd === 'logout') { await api('logout').catch(() => {}); setNames(); loggedIn(''); return account(); }
     b.disabled = true;
     if (cmd === 'sit' || cmd === 'kick') { await api(cmd === 'sit' ? 'sit' : 'leave', { game: id, seat: Number(seat) }); return await lobby(id); }
     if (cmd === 'start') { await api('start', { game: id }); return open(id); }

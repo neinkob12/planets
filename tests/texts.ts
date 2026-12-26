@@ -39,7 +39,7 @@ export const messages = () => [
 ].filter(t => t !== '{}');
 const strings = (o: unknown): string[] => typeof o === 'string' ? [o] : o && typeof o === 'object' ? Object.values(o).flatMap(strings) : [];
 export const content = () => [
-  ...Object.values(UNCLES).flatMap(u => [u.title, ...u.greetings, ...u.eventLines, ...u.quests.flatMap(q => [q.title, q.brief, q.done])]),
+  ...Object.values(UNCLES).flatMap(u => [u.name, u.title, ...u.greetings, ...u.eventLines, ...u.quests.flatMap(q => [q.title, q.brief, q.done])]),
   ...Object.values(HELPERS).flatMap(h => [h.skill, h.line]), ...ADS, ...QUIET.flatMap(q => [q.head, q.body]), ...STORIES.flatMap(s => [...s.head, ...s.body]),
   ...strings({ ...BABSI, name: '', ship: '', color: '' }).filter(Boolean), ...STEPS.map(s => s.text), ...METALS,
   ...Object.values(SHIPS).flatMap(s => [s.label, s.blurb, `a ${s.label}`]), ...[...Object.values(ENGINES), ...Object.values(WEAPONS)].flatMap(x => [x.label, x.blurb]),

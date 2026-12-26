@@ -18,6 +18,7 @@ import type { Chat, GameInfo } from './online.ts';
 import { PORTRAITS } from './portraits.ts';
 import { paperHtml } from './paper.ts';
 import { helperSprite } from './scenes.ts';
+import { helperName, setNames } from './names.ts';
 import { paintTitle } from './sprites.ts';
 import { STEPS, TUTORIAL_SEED } from './tutorial.ts';
 
@@ -37,7 +38,7 @@ let queue: string[] = [];
 const dlg = $<HTMLDialogElement>('#dlg');
 
 let lesson: number | null = null;   // Current tutorial step.
-const portrait = (u: CastId, cls = '') => `<img class="px ${cls}" src="${PORTRAITS[u]}" alt="${esc(CAST[u].name)}">`;
+const portrait = (u: CastId, cls = '') => `<img class="px ${cls}" src="${PORTRAITS[u]}" alt="${esc(tr(CAST[u].name))}">`;
 
 interface Saved { base: GameState; orders: Order[]; lesson?: number | null }
 const hot = (window as any).claude?.hot;
@@ -67,7 +68,7 @@ function startScreen() {
   base = null; lesson = null; net = null; ME = 0; stopPolling(); clearTimeout(pollTimer);
   $('#app').innerHTML = `<main class="start"><canvas id="sky" aria-hidden="true"></canvas><div class="box">
   <div class="half">${langSwitch()}<h1>${GAME}</h1>
-  <div class="trio">${(Object.keys(CAST) as CastId[]).map(u => `<figure>${portrait(u)}<figcaption>${esc(CAST[u].name)}</figcaption></figure>`).join('')}</div></div><div class="half">
+  <div class="trio">${(Object.keys(CAST) as CastId[]).map(u => `<figure>${portrait(u)}<figcaption>${esc(tr(CAST[u].name))}</figcaption></figure>`).join('')}</div></div><div class="half">
   ${ONLINE ? '<form><button type="button" class="hot" data-a="online">' + T`Play online with family` + '</button></form>' : ''}
   <form id="new">${ONLINE ? `<h3>${T`Practice alone`}</h3>` : ''}<label>${T`Your name`}<input id="pname" maxlength="20" value="Commander" required></label>
   <label>${T`Game`}<select id="mode"><option value="1">${T`You against 1 computer`}</option><option value="3" selected>${T`You against 3 computers`}</option><option value="5">${T`You against 5 computers`}</option><option value="t3">${T`Teams of two, 4 players`}</option><option value="t5">${T`Teams of two, 6 players`}</option></select></label>
@@ -178,7 +179,7 @@ function ideas(): string {
   const dig = mine.filter(p => p.mines < 8 && canPay(p, buildCost('mine', p.mines))).sort((a, c) => a.mines - c.mines)[0];
   if (dig) out.push([`planet:${dig.id}`, T`Build a mine on ${esc(dig.name)}`, T`Mines bring metal and fuel every turn.`]);
   const talk = view.planets.find(p => p.uncle && !view.quests.some(q => q.uncle === p.uncle) && visiting(view, ME, p.uncle).length);
-  if (talk) out.push([`visit:${talk.uncle}`, T`Talk to ${esc(UNCLES[talk.uncle!].name)}`, T`He has quests, and helpers you can hire.`]);
+  if (talk) out.push([`visit:${talk.uncle}`, T`Talk to ${esc(tr(UNCLES[talk.uncle!].name))}`, T`He has quests, and helpers you can hire.`]);
   const scout = view.ships.find(x => x.owner === ME && x.type === 'scout' && x.dest === null && x.at !== null && !planetById(view, x.at)!.uncle);
   if (scout && !talk) out.push([`ship:${scout.id}`, T`Visit an uncle`, T`Send your Scout to one of the portraits on the map. Uncles have quests and helpers.`]);
   const weak = view.planets.filter(p => p.owner !== null && !allied(view, ME, p.owner) && p.defense >= 0 && p.defense < 3 && p.colonists >= 0).sort((a, c) => a.colonists - c.colonists)[0];
@@ -190,7 +191,7 @@ function helpersHtml(u: UncleId): string {
   const here = visiting(view, ME, u).length > 0;
   return `<h3>${T`Helpers for hire`}</h3><div class="list">${HELPER_IDS.filter(id => HELPERS[id].uncle === u).map(id => {
     const h = HELPERS[id], rest = restsUntil(view, id, ME), busy = helping(view, id, ME) && (id === 'scoop' || id === 'inky');
-    return `<button class="item helper" data-a="hire:${id}" ${!here || rest || view.players[ME].credits < h.cost ? 'disabled' : ''}><img class="px" src="${helperSprite(id, h.color)}" alt=""><span>${h.name}<small>${tr(h.skill)}</small>${rest ? `<small>"${tr(h.line)}"</small>` : ''}<small>${rest ? busy ? T`Working for you. Back in turn ${rest}.` : T`Resting until turn ${rest}` : T`${h.cost} credits`}</small></span></button>`;
+    return `<button class="item helper" data-a="hire:${id}" ${!here || rest || view.players[ME].credits < h.cost ? 'disabled' : ''}><img class="px" src="${helperSprite(id, h.color)}" alt=""><span>${esc(helperName(id))}<small>${tr(h.skill)}</small>${rest ? `<small>"${tr(h.line)}"</small>` : ''}<small>${rest ? busy ? T`Working for you. Back in turn ${rest}.` : T`Resting until turn ${rest}` : T`${h.cost} credits`}</small></span></button>`;
   }).join('')}</div>${here ? '' : `<p class="soft">${T`You can hire them when one of your ships is here.`}</p>`}`;
 }
 function planetPanel(p: Planet): string {
@@ -198,8 +199,8 @@ function planetPanel(p: Planet): string {
   const ships = orbit.length ? `<h3>${T`In orbit`}</h3><div class="list">${orbit.map(shipRow).join('')}</div>` : '';
   if (p.uncle) {
     const u = UNCLES[p.uncle], q = view.quests.find(q => q.uncle === p.uncle)?.quest ?? u.quests.findIndex((_, k) => !view.completed[ME].includes(`${u.id}:${k}`));
-    return `<div class="row face">${portrait(p.uncle)}<div><h2>${esc(u.name)}</h2><p class="soft">${esc(tr(u.title))}</p><p class="soft">${esc(p.name)}</p></div></div>
-    <p>${esc(tr(line(p.uncle)))}</p>${mine.length ? `<button class="hot" data-a="visit:${p.uncle}">${T`Talk to ${esc(u.name)}`}</button>` : ''}
+    return `<div class="row face">${portrait(p.uncle)}<div><h2>${esc(tr(u.name))}</h2><p class="soft">${esc(tr(u.title))}</p><p class="soft">${esc(p.name)}</p></div></div>
+    <p>${esc(tr(line(p.uncle)))}</p>${mine.length ? `<button class="hot" data-a="visit:${p.uncle}">${T`Talk to ${esc(tr(u.name))}`}</button>` : ''}
     ${q >= 0 ? `<div class="quest"><h3>${esc(tr(u.quests[q].title))}</h3><p>${esc(tr(u.quests[q].brief))}</p>${mine.length ? '' : `<p class="soft">${T`Send any ship here to accept. It is refueled for free.`}</p>`}</div>` : ''}${helpersHtml(p.uncle)}${ships}`;
   }
   const head = `<div><h2>${esc(p.name)}</h2>${owner(p.owner)}</div>`;
@@ -252,7 +253,7 @@ function shipPanel(x: Ship): string {
   <button class="hot" data-a="aim:${x.id}">${to ? T`Change destination` : T`Send somewhere`}</button>
   ${to ? `<button data-a="stop:${x.id}">${T`Stop`}</button>` : ''}
   ${p && !p.uncle && p.owner !== ME && x.colonists && !to ? `<button data-a="landhere:${x.id}" ${x.land ? 'disabled' : ''}>${x.land ? T`Landing this turn` : T`Land colonists here`}</button>` : ''}
-  ${p?.uncle ? `<button data-a="visit:${p.uncle}">${T`Talk to ${esc(UNCLES[p.uncle].name)}`}</button>` : ''}
+  ${p?.uncle ? `<button data-a="visit:${p.uncle}">${T`Talk to ${esc(tr(UNCLES[p.uncle].name))}`}</button>` : ''}
   <h3>${T`Cargo`}</h3>${home || cargoUsed(x) ? (['colonists', ...METALS] as const).map(cargo).join('') : `<p>${T`Empty`}</p>`}${home ? '' : `<p class="soft">${T`Load and unload at your own planets.`}</p>`}`;
 }
 
@@ -271,7 +272,7 @@ dlg.addEventListener('cancel', e => { e.preventDefault(); next(); });
 const okBtn = (t = T`Close`) => `<button class="hot" data-a="next">${t}</button>`;
 const line = (u: UncleId) => { const g = UNCLES[u].greetings; return g[(view.turn + u.length) % g.length]; };
 function uncleSays(u: CastId, text: string, extra = '', button = T`Okay`) {
-  return `<div class="uncle">${portrait(u)}<div class="pad"><h2>${esc(CAST[u].name)}</h2><p class="say">${esc(tr(text))}</p>${extra}${okBtn(button)}</div></div>`;
+  return `<div class="uncle">${portrait(u)}<div class="pad"><h2>${esc(tr(CAST[u].name))}</h2><p class="say">${esc(tr(text))}</p>${extra}${okBtn(button)}</div></div>`;
 }
 function visitHtml(u: UncleId, text = line(u)): string {
   const def = UNCLES[u], active = view.quests.find(q => q.uncle === u);
@@ -334,7 +335,7 @@ async function openOnline(id: string) {
   try {
     const info = await api<GameInfo>('get', { game: id });
     net = { id, info, ready: info.seats[info.me].ready, chat: info.chat, read: Number(remember('read' + id)) || 0, busy: false };
-    ME = info.me;
+    ME = info.me; setNames(info.helpers);
     begin({ base: info.view!, orders: info.orders!, lesson: learned() || info.game.turn > 1 ? null : 0 });
     // Show the paper when a turn has passed since the last visit.
     const last = Number(remember('turn' + id)) || 1;
@@ -463,7 +464,7 @@ function act(a: string) {
       if (give({ t: 'transfer', ship: id, metals: {}, colonists: goal.load }) && give({ t: 'move', ship: id, dest: goal.to.id, land: true })) toast(T`${tr(x2.name)} is on its way to ${goal.to.name}.`);
       sel = null; break;
     }
-    case 'hire': if (give({ t: 'hire', who: x as HelperId })) { toast(`${HELPERS[x as HelperId].name}: ${tr(HELPERS[x as HelperId].line)}`); if (dlg.open) show(visitHtml(HELPERS[x as HelperId].uncle)); } break;
+    case 'hire': if (give({ t: 'hire', who: x as HelperId })) { toast(`${helperName(x as HelperId)}: ${tr(HELPERS[x as HelperId].line)}`); if (dlg.open) show(visitHtml(HELPERS[x as HelperId].uncle)); } break;
     case 'ship': sel = { kind: 'ship', id }; aiming = []; break;
     case 'aim': aiming = [id]; break;
     case 'fleet': aiming = view.ships.filter(s => s.at === id && s.owner === ME && SHIPS[s.type].attack > 0 && s.type !== 'scout').map(s => s.id); break;

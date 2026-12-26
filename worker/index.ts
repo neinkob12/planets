@@ -4,6 +4,8 @@ export { Galaxy } from './galaxy.ts';
 export interface Env {
   GALAXY: DurableObjectNamespace<Galaxy>;
   MAIL_FROM: string; SITE_URL: string; RESEND_API_KEY?: string; RESEND_URL?: string;
+  /** The family's own names for the helpers, as JSON. A secret, so they stay out of the public code. */
+  HELPER_NAMES?: string;
 }
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {

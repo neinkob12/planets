@@ -26,7 +26,7 @@ export const STORIES: Story[] = [
 /** When nothing much happened. */
 export const QUIET: { head: string; body: string }[] = [
   { head: 'NOTHING HAPPENED', body: 'We looked everywhere. Nobody fell, nobody rose, nobody even tripped. The editor in chief used the time to photograph himself from the left.' },
-  { head: 'STEFAN STILL HANDSOME', body: 'A study paid for by Stefan shows that Stefan is still handsome. Scientists are amazed, mostly by the fee. More pictures on every other page.' },
+  { head: 'COUNT STEFAN STILL HANDSOME', body: 'A study paid for by Count Stefan shows that Stefan is still handsome. Scientists are amazed, mostly by the fee. More pictures on every other page.' },
   { head: 'SPACE REMAINS LARGE', body: 'Researchers measured it again, and yes, it is still very big. They ask for more money to check whether it is also dark.' },
   { head: 'COLA PRICE EXPLODES', body: 'So did the cola. Don Micke denies having shaken it. Witnesses describe the foam as beautiful and the cleaning as endless.' },
   { head: 'PARROT GIVES INTERVIEW', body: 'He said ahoi eleven times and then left with our microphone. We print the full conversation tomorrow, if we get it back.' },

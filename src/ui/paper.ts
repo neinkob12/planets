@@ -5,6 +5,7 @@ import { UNCLES } from '../content/uncles.ts';
 import type { GameState } from '../engine/types.ts';
 import { esc } from './html.ts';
 import { lang, T, tr } from './lang.ts';
+import { named } from './names.ts';
 import { scene } from './scenes.ts';
 import { PORTRAITS } from './portraits.ts';
 
@@ -24,7 +25,7 @@ export function paperHtml(s: GameState, me: number, button: string): string {
   if (stories.length < 2) { const q = pick(QUIET, 0); stories.push({ head: say(q.head, []), body: say(q.body, []), art: 'quiet' }); }
   return `<div class="paper pad"><h2>The Stefan Times</h2><p class="date"><span>${T`Turn ${s.turn}`}</span><span>${T`Price: one glass of red`}</span></p>
   ${stories.map((x, k) => `<article class="${k ? '' : 'lead'}"><h3>${x.head}</h3>${picture(x.art, k)}<p>${x.body}</p></article>`).join('')}
-  ${short.length ? `<section><h4>${T`In brief`}</h4><ul>${short.map(f => `<li>${esc(tr(f.n.text))}</li>`).join('')}</ul></section>` : ''}
-  ${s.quests.length ? `<section><h4>${T`Your open quests`}</h4><ul>${s.quests.map(q => `<li>${esc(UNCLES[q.uncle].name)}: ${esc(tr(UNCLES[q.uncle].quests[q.quest].title))}, ${T`Turns left: ${q.deadline - s.turn}`}</li>`).join('')}</ul></section>` : ''}
+  ${short.length ? `<section><h4>${T`In brief`}</h4><ul>${short.map(f => `<li>${esc(tr(named(f.n.text)))}</li>`).join('')}</ul></section>` : ''}
+  ${s.quests.length ? `<section><h4>${T`Your open quests`}</h4><ul>${s.quests.map(q => `<li>${esc(tr(UNCLES[q.uncle].name))}: ${esc(tr(UNCLES[q.uncle].quests[q.quest].title))}, ${T`Turns left: ${q.deadline - s.turn}`}</li>`).join('')}</ul></section>` : ''}
   <p class="ad">${esc(tr(pick(ADS, 0)))}</p>${button}</div>`;
 }
