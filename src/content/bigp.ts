@@ -8,6 +8,6 @@ export const BIGP = {
     'Your rivals think their plans are secret. That is sweet.',
     'Sit down, relax, say nothing. I have already heard the question.',
   ],
-  welcome: 'Good evening. I am Big P. The first two turns of advice were on the house. From now on the crystal ball costs money. Or metal, I am not picky.',
+  welcome: 'Good evening. I am Big P. The first two turns of advice were on the house. From now on the crystal ball costs money. Or a lot of metal. And please forgive me if it is foggy now and then.',
   tips: 'I looked into the ball and saw you winning. Here is how it started. You find the list next to the map.',
 };

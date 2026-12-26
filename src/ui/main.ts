@@ -8,9 +8,9 @@ import { BIGP } from '../content/bigp.ts';
 import { foresee } from '../engine/seer.ts';
 import type { Vision } from '../engine/seer.ts';
 import { botOrders } from '../engine/ai.ts';
-import { ALLIES_FROM, BOSS_FROM, BOSS_HEAL, buildCost, burnOf, DINNER_TURNS, dinnerCost, ENGINES, FREE_TIPS, HOLD, MAX_DEFENSE, MAX_MINES, METALS, metalSum, MIN_COLONY, SEER, SHIP_TYPES, shipCost, SHIPS, speedOf, TURN_LIMIT, WEAPONS } from '../engine/data.ts';
+import { ALLIES_FROM, BOSS_FROM, BOSS_HEAL, buildCost, burnOf, DINNER_TURNS, dinnerCost, ENGINES, FREE_TIPS, HOLD, MAX_DEFENSE, MAX_MINES, METALS, metalSum, MIN_COLONY, SEER_REST, SHIP_TYPES, shipCost, SHIPS, speedOf, TURN_LIMIT, WEAPONS } from '../engine/data.ts';
 import type { Cost } from '../engine/data.ts';
-import { allied, applyOrder, cargoUsed, dist, fuelNeeded, helping, income, newGame, partner, planetById, resolveTurn, restsUntil, shipById, sideOf, taxes, turnsNeeded, troopsNeeded, viewFor, visiting, winTarget } from '../engine/engine.ts';
+import { allied, applyOrder, cargoUsed, dist, fuelNeeded, helping, income, newGame, partner, planetById, resolveTurn, restsUntil, seerPrice, seerRests, shipById, sideOf, taxes, turnsNeeded, troopsNeeded, viewFor, visiting, winTarget } from '../engine/engine.ts';
 import type { BuildKind, CastId, Design, EngineType, GameState, HelperId, Metal, Order, Planet, Ship, ShipType, UncleId, WeaponType } from '../engine/types.ts';
 import { $, esc } from './html.ts';
 import { lang, langSwitch, setLang, T, tr } from './lang.ts';
@@ -211,7 +211,7 @@ function settleGoal(x: Ship): { to: Planet; load: number } | null {
 /** A short to-do list for this turn. Tapping an entry leads there. */
 function ideas(): string {
   if (view.winners || !view.players[ME].alive || net?.ready) return '';
-  if (view.turn > FREE_TIPS && !asked()) return `<button class="item idea seer" data-a="bigp">${portrait('bigp')}<span>${T`Stuck? Ask Big P`}<small>${T`The fortune teller sells good moves and the plans of your rivals.`}</small></span><span aria-hidden="true">›</span></button>`;
+  if (view.turn > FREE_TIPS && !asked()) return seerRests(view, ME) ? '' : `<button class="item idea seer" data-a="bigp">${portrait('bigp')}<span>${T`Stuck? Ask Big P`}<small>${T`The fortune teller sells good moves and the plans of your rivals.`}</small></span><span aria-hidden="true">›</span></button>`;
   const mine = view.planets.filter(p => p.owner === ME), out: [string, string, string][] = [], b = view.boss;
   const enemies = view.ships.filter(x => !allied(view, ME, x.owner) && x.type !== 'scout' && SHIPS[x.type].attack > 0);
   const weakest = mine.filter(p => p.defense < 4 && canPay(p, buildCost('defense', p.defense)) && enemies.some(x => dist(x, p) < 200)).sort((a, c) => a.defense - c.defense)[0];
@@ -236,10 +236,12 @@ const asked = (rival?: number) => orders.some(o => o.t === 'seer' && o.rival ===
 /** The fortune teller and his price list. A vision replaces his greeting. */
 function bigpHtml(text = BIGP.greetings[view.turn % BIGP.greetings.length], vision = ''): string {
   const metal = Math.max(0, ...view.planets.filter(p => p.owner === ME).map(p => metalSum(p.metals)));
-  const pay = (kind: 'tips' | 'rival', id = '') => `<div class="row pay">${(['credits', 'metal'] as const).map(w => `<button data-a="ask:${w}:${id}" ${(w === 'credits' ? view.players[ME].credits : metal) < SEER[kind][w] ? 'disabled' : ''}>${w === 'credits' ? T`${SEER[kind].credits} credits` : T`${SEER[kind].metal} tons of metal`}</button>`).join('')}</div>`;
+  const rest = seerRests(view, ME), nap = `<p class="soft">${T`Big P is resting until turn ${rest}`}</p>`;
+  const pay = (kind: 'tips' | 'rival', id = '') => rest ? '' : `<div class="row pay">${(['credits', 'metal'] as const).map(w => `<button data-a="ask:${w}:${id}" ${(w === 'credits' ? view.players[ME].credits : metal) < seerPrice(view, ME, kind)[w] ? 'disabled' : ''}>${w === 'credits' ? T`${seerPrice(view, ME, kind).credits} credits` : T`${seerPrice(view, ME, kind).metal} tons of metal`}</button>`).join('')}</div>`;
   const rivals = view.players.filter(p => p.alive && !allied(view, ME, p.id));
-  return uncleSays('bigp', text, `${vision}<div class="quest"><h3>${T`Good moves for this turn`}</h3><p class="soft">${T`A list of what you should do now. One tap leads you there.`}</p>${view.turn <= FREE_TIPS ? `<p>${T`Still free. Press What now?`}</p>` : asked() ? `<button data-a="ideas">${T`Show the list`}</button>` : pay('tips')}</div>
-  <div class="quest"><h3>${T`What is a rival planning?`}</h3><p class="soft">${T`Where the ships fly this turn, where colonists land, and what is being built. Human players can still change their mind.`}</p>${rivals.map(p => `<p>${owner(p.id)}</p>${asked(p.id) ? `<button data-a="vision:${p.id}">${T`Look again`}</button>` : pay('rival', String(p.id))}`).join('')}</div>`, T`Leave`);
+  return uncleSays('bigp', text, `${vision}${rest ? nap : ''}<div class="quest"><h3>${T`Good moves for this turn`}</h3><p class="soft">${T`A list of what you should do now. One tap leads you there.`}</p>${view.turn <= FREE_TIPS ? `<p>${T`Still free. Press What now?`}</p>` : asked() ? `<button data-a="ideas">${T`Show the list`}</button>` : pay('tips')}</div>
+  <div class="quest"><h3>${T`What is a rival planning?`}</h3><p class="soft">${T`Where ships fly, where colonists land, and what is being built. The ball is foggy: about one in four statements is only half true.`}</p>${rivals.map(p => asked(p.id) ? `<p>${owner(p.id)}</p><button data-a="vision:${p.id}">${T`Look again`}</button>` : rest ? '' : `<p>${owner(p.id)}</p>${pay('rival', String(p.id))}`).join('')}</div>
+  <p class="soft">${T`Every purchase makes him more expensive. Then he rests for ${SEER_REST} turns.`}</p>`, T`Leave`);
 }
 /** Looks into the ball. Online the server knows the plans, so it has to hear about the payment first. */
 async function look(rival: number) {

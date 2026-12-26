@@ -228,17 +228,25 @@ it('helpers need a visit, do their job and then rest', () => {
   ok(s, 0, { t: 'hire', who: 'scoop' }); s = resolveTurn(s, []);
   expect(viewFor(s, 0).planets.every(q => q.colonists >= 0)).toBe(true); expect(viewFor(s, 1).planets.some(q => q.colonists < 0)).toBe(true);
 });
-it('Big P takes credits or metal, and what he sees comes true', () => {
-  let s = game(3, 5), seen = 0;
-  const t = clone(s), before = t.players[0].credits, metal = metalSum(home(t, 0).metals);
+it('Big P gets more expensive, needs rest, and is mostly right', () => {
+  const g = game(3, 5), pile = home(g, 0).metals; pile.iron = 900;
+  const t = clone(g), before = t.players[0].credits, metal = metalSum(home(t, 0).metals);
   ok(t, 0, { t: 'seer', pay: 'credits' }); expect(t.players[0].credits).toBe(before - 40);
-  ok(t, 0, { t: 'seer', pay: 'metal', rival: 1 }); expect(metalSum(home(t, 0).metals)).toBe(metal - 80);
-  expect(applyOrder(t, 0, { t: 'seer', pay: 'credits', rival: 0 })).toMatch(/rivals/);
-  for (let i = 0; i < 12; i++) {
-    const orders = s.players.map(p => botOrders(viewFor(s, p.id), p.id)), vision = foresee(s, 0, 1, orders[1]), after = resolveTurn(s, orders);
-    for (const v of vision) { const m = v.text.match(/^Warships are flying to (.+): \d+\. Turns until then: 1\./); if (!m) continue; seen++;
+  expect(applyOrder(t, 0, { t: 'seer', pay: 'metal', rival: 1 })).toMatch(/resting until turn 5/);
+  ok(t, 1, { t: 'seer', pay: 'credits', rival: 0 });
+  t.turn = 4; expect(applyOrder(t, 0, { t: 'seer', pay: 'credits' })).toMatch(/resting/);
+  t.turn = 5; expect(applyOrder(t, 0, { t: 'seer', pay: 'credits', rival: 0 })).toMatch(/rivals/);
+  ok(t, 0, { t: 'seer', pay: 'metal', rival: 1 }); expect(metalSum(home(t, 0).metals)).toBe(metal - 450);
+  expect(viewFor(t, 0).asked).toHaveLength(2); expect(viewFor(t, 2).asked).toHaveLength(0);
+
+  let seen = 0, lines = 0, wrong = 0;
+  for (let seed = 1; seed <= 12; seed++) for (let s = game(3, seed), i = 0; i < 14; i++) {
+    const orders = s.players.map(p => botOrders(viewFor(s, p.id), p.id)), truth = foresee(s, 0, 1, orders[1], 0), told = foresee(s, 0, 1, orders[1]), after = resolveTurn(s, orders);
+    expect(told).toHaveLength(truth.length); expect(foresee(s, 0, 1, orders[1])).toEqual(told);
+    lines += told.length; wrong += told.filter(v => !truth.some(w => w.text === v.text)).length;
+    for (const v of truth) { const m = v.text.match(/^Warships are flying to (.+): \d+\. Turns until then: 1\./); if (!m) continue; seen++;
       const to = after.planets.find(p => p.name === m[1])!; expect(after.ships.some(x => x.owner === 1 && x.at === to.id) || after.news.some(n => n.planet === to.id)).toBe(true); }
     s = after;
   }
-  expect(seen).toBeGreaterThan(0);
+  expect(seen).toBeGreaterThan(0); expect(wrong / lines).toBeGreaterThan(.15); expect(wrong / lines).toBeLessThan(.35);
 });

@@ -1,7 +1,7 @@
 // Rules engine. No browser or server code in here, so both can run it.
 import { HELPERS } from '../content/helpers.ts';
 import { UNCLES } from '../content/uncles.ts';
-import { ALLIES_FROM, ALLY_EXTRA, buildCost, burnOf, COLORS, ENGINES, HELPER_REST, HELPER_TURNS, HOLD, MAX_COLONISTS, MAX_DEFENSE, MAX_MINES, METALS, metalSum, MIN_COLONY, noMetal, PLANETS_EACH, SEER, shipCost, SHIPS, speedOf, TURN_LIMIT, VISION, WEAPONS, WIN_SHARE } from './data.ts';
+import { ALLIES_FROM, ALLY_EXTRA, buildCost, burnOf, COLORS, ENGINES, HELPER_REST, HELPER_TURNS, HOLD, MAX_COLONISTS, MAX_DEFENSE, MAX_MINES, METALS, metalSum, MIN_COLONY, noMetal, PLANETS_EACH, SEER, SEER_RAISE, SEER_REST, shipCost, SHIPS, speedOf, TURN_LIMIT, VISION, WEAPONS, WIN_SHARE } from './data.ts';
 import { bossCare, bossFight, bossMove, bossPlan, dinner } from './boss.ts';
 import type { Cost } from './data.ts';
 import type { Design, GameState, HelperId, Metals, News, Order, Planet, Ship, ShipType, UncleId } from './types.ts';
@@ -189,17 +189,18 @@ export function applyOrder(s: GameState, me: number, o: Order): string | null {
     case 'dinner': return dinner(s, me);
     case 'seer': {
       if (o.rival !== undefined && (!s.players[o.rival]?.alive || allied(s, me, o.rival))) return 'Big P only talks about living rivals';
-      const price = SEER[o.rival === undefined ? 'tips' : 'rival'];
+      const rest = seerRests(s, me); if (rest) return `Big P is resting until turn ${rest}`;
+      const price = seerPrice(s, me, o.rival === undefined ? 'tips' : 'rival'), sold = () => { (s.asked ??= []).push({ player: me, turn: s.turn }); return null; };
       if (o.pay === 'credits') {
         if (player.credits < price.credits) return `Needs ${price.credits} credits`;
-        player.credits -= price.credits; return null;
+        player.credits -= price.credits; return sold();
       }
       // Metal comes from the planet that has the most, starting with the biggest pile.
       const rich = s.planets.filter(p => p.owner === me).sort((a, b) => metalSum(b.metals) - metalSum(a.metals) || a.id - b.id)[0];
       if (!rich || metalSum(rich.metals) < price.metal) return `Needs ${price.metal} tons of metal on one planet`;
       let due = price.metal;
       for (const m of [...METALS].sort((a, b) => rich.metals[b] - rich.metals[a])) { const n = Math.min(due, rich.metals[m]); rich.metals[m] -= n; due -= n; }
-      return null;
+      return sold();
     }
     case 'acceptQuest': {
       if (!Object.hasOwn(UNCLES, o.uncle)) return 'Unknown uncle';
@@ -447,6 +448,16 @@ function finish(s: GameState) {
 const names = (s: GameState, ids: number[]) => ids.map(id => s.players[id].name).join(' and ');
 
 /** What a player may know: far away enemy ships and enemy planet details are removed. */
+/** What Big P charges this player now. */
+export function seerPrice(s: GameState, me: number, kind: 'tips' | 'rival') {
+  const k = SEER_RAISE ** (s.asked?.filter(a => a.player === me).length ?? 0), up = (n: number) => Math.round(n * k / 5) * 5;
+  return { credits: up(SEER[kind].credits), metal: up(SEER[kind].metal) };
+}
+/** The turn in which Big P is awake again, or 0 when he is ready. */
+export function seerRests(s: GameState, me: number): number {
+  const last = s.asked?.filter(a => a.player === me).at(-1)?.turn;
+  return last !== undefined && s.turn <= last + SEER_REST ? last + SEER_REST + 1 : 0;
+}
 export function viewFor(full: GameState, me: number): GameState {
   const s = clone(full);
   const eyes = [...full.planets.filter(p => p.owner !== null && allied(full, me, p.owner)), ...full.ships.filter(x => allied(full, me, x.owner))];
@@ -464,6 +475,7 @@ export function viewFor(full: GameState, me: number): GameState {
   s.pledges = s.pledges.map((l, i) => i === me ? l : l.filter(x => x === me || allied(full, i, x)));
   s.gifts = s.gifts.filter(g => g.owner === me);
   if (s.hired) s.hired = s.hired.filter(h => h.player === me);
+  if (s.asked) s.asked = s.asked.filter(a => a.player === me);
   s.seed = 0;
   return s;
 }

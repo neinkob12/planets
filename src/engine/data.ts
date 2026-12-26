@@ -64,7 +64,11 @@ export const PLANETS_EACH = 11;
 /** Good moves are listed for free in the first turns. Later Big P sells them. */
 export const FREE_TIPS = 2;
 /** Prices of the fortune teller, in credits or in tons of metal. */
-export const SEER = { tips: { credits: 40, metal: 30 }, rival: { credits: 100, metal: 80 } };
+export const SEER = { tips: { credits: 40, metal: 150 }, rival: { credits: 100, metal: 300 } };
+/** Every purchase raises his prices by half. Then he rests for some turns. */
+export const SEER_RAISE = 1.5, SEER_REST = 3;
+/** Share of his statements about rivals that are only half true. */
+export const SEER_FOG = 0.25;
 export const ALLIES_FROM = 6;
 /** Dr. Babsi announces herself, then arrives. */
 export const BOSS_WARN = 10;

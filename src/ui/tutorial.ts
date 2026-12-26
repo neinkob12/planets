@@ -39,7 +39,7 @@ export const STEPS: Step[] = [
   { text: 'Quests pay well. Bring what he wants to his planet and talk to him again. Uncles also refuel your ships for free, and each has two helpers for hire with a special skill.' },
   { text: 'How to conquer: first send warships to shoot down the defense. Then land colonists from a Freighter. You need more than half as many as live there. The same goes for planets with natives, who then join you.' },
   { text: 'Under Rivals you see everybody and can offer an alliance. Allies win together. In team games your partner is fixed from the start.' },
-  { text: 'From turn 3 on, good advice costs money. Press Big P: the fortune teller sells you good moves, or shows you what a rival is planning. He takes credits or metal.' },
+  { text: 'From turn 3 on, good advice costs money. Press Big P: the fortune teller sells you good moves, or shows you what a rival is planning. He gets more expensive every time, and he is not always right.' },
   { text: 'One warning. From turn 12 on Dr. Babsi makes house calls. She is lovely, she has the strongest potions in the galaxy, and even I put on a scarf. She visits whoever is winning. Promise to come to dinner, or fight her together.' },
   { text: 'That is all, Captain. Keep playing this small game, or start a big one from the Menu. Fist bump!' },
 ];

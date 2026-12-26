@@ -424,7 +424,6 @@ export const DE: Record<string, string> = {
   'Still free. Press What now?': 'Noch gratis. Drück auf Was jetzt?',
   'Show the list': 'Liste zeigen',
   'What is a rival planning?': 'Was plant ein Gegner?',
-  'Where the ships fly this turn, where colonists land, and what is being built. Human players can still change their mind.': 'Wohin die Schiffe fliegen, wo Siedler landen und was gebaut wird. Menschliche Spieler können es sich noch anders überlegen.',
   'Look again': 'Nochmal ansehen',
   'The plans of {}': 'Die Pläne von {}',
   '<b>Aimed at you!</b> ': '<b>Gegen dich!</b> ',
@@ -438,6 +437,9 @@ export const DE: Record<string, string> = {
   'Tips and fleet': 'Tipps und Flotte',
   'Bigger': 'Größer',
   'Smaller': 'Kleiner',
+  'Where ships fly, where colonists land, and what is being built. The ball is foggy: about one in four statements is only half true.': 'Wohin Schiffe fliegen, wo Siedler landen und was gebaut wird. Die Kugel ist trüb: Etwa jede vierte Aussage stimmt nur halb.',
+  'Every purchase makes him more expensive. Then he rests for {} turns.': 'Jeder Kauf macht ihn teurer. Danach ruht er sich {} Züge aus.',
+  'Big P is resting until turn {}': 'Big P ruht sich bis Zug {} aus',
   // Tutorial
   'Ahoi! I am Captain Flo. I will teach you to run an empire, and I will only steal a little. The goal: own enough planets and hold them for 3 turns.': 'Ahoi! Ich bin Captain Flo. Ich zeige dir, wie man ein Reich regiert, und klaue dabei nur ein bisschen. Das Ziel: genug Planeten besitzen und 3 Züge lang halten.',
   'This is the star map. The blue area is what you can see. Drag to move, scroll or pinch to zoom. The planet with your color is home. Tap it.': 'Das ist die Sternenkarte. Die blaue Fläche ist deine Sichtweite. Ziehen verschiebt die Karte, Scrollen oder zwei Finger vergrößern sie. Der Planet in deiner Farbe ist dein Zuhause. Tipp ihn an.',
@@ -454,7 +456,7 @@ export const DE: Record<string, string> = {
   'Quests pay well. Bring what he wants to his planet and talk to him again. Uncles also refuel your ships for free, and each has two helpers for hire with a special skill.': 'Aufträge lohnen sich. Bring ihm, was er will, und rede nochmal mit ihm. Onkel tanken deine Schiffe außerdem gratis voll, und jeder hat zwei Handlanger mit besonderen Fähigkeiten zum Anheuern.',
   'How to conquer: first send warships to shoot down the defense. Then land colonists from a Freighter. You need more than half as many as live there. The same goes for planets with natives, who then join you.': 'So eroberst du: Erst schießen Kriegsschiffe die Abwehr kaputt. Dann landest du Siedler aus einem Frachter. Du brauchst mehr als halb so viele, wie dort leben. Das gilt auch für Planeten mit Einheimischen, die dann zu dir gehören.',
   'Under Rivals you see everybody and can offer an alliance. Allies win together. In team games your partner is fixed from the start.': 'Unter Gegner siehst du alle Mitspieler und kannst Bündnisse anbieten. Verbündete gewinnen zusammen. In Teamspielen steht dein Partner von Anfang an fest.',
-  'From turn 3 on, good advice costs money. Press Big P: the fortune teller sells you good moves, or shows you what a rival is planning. He takes credits or metal.': 'Ab Zug 3 kostet guter Rat Geld. Drück auf Big P: Der Wahrsager verkauft dir gute Züge oder zeigt dir, was ein Gegner plant. Er nimmt Credits oder Metall.',
+  'From turn 3 on, good advice costs money. Press Big P: the fortune teller sells you good moves, or shows you what a rival is planning. He gets more expensive every time, and he is not always right.': 'Ab Zug 3 kostet guter Rat Geld. Drück auf Big P: Der Wahrsager verkauft dir gute Züge oder zeigt dir, was ein Gegner plant. Er wird jedes Mal teurer, und er hat nicht immer recht.',
   'One warning. From turn 12 on Dr. Babsi makes house calls. She is lovely, she has the strongest potions in the galaxy, and even I put on a scarf. She visits whoever is winning. Promise to come to dinner, or fight her together.': 'Eine Warnung noch. Ab Zug 12 macht Dr. Babsi Hausbesuche. Sie ist herzensgut, hat die stärksten Tränke der Galaxie, und sogar ich ziehe da einen Schal an. Sie besucht den, der gerade führt. Versprich ihr, zum Essen zu kommen, oder kämpft gemeinsam gegen sie.',
   'That is all, Captain. Keep playing this small game, or start a big one from the Menu. Fist bump!': "Das war alles, Käpt'n. Spiel diese kleine Partie weiter oder starte im Menü eine große. Ghettofaust!",
   // Dr. Babsi
@@ -483,7 +485,7 @@ export const DE: Record<string, string> = {
   'I see a tall, dark planet in your future. The rest costs extra.': 'Ich sehe einen großen, dunklen Planeten in deiner Zukunft. Alles Weitere kostet extra.',
   'Your rivals think their plans are secret. That is sweet.': 'Deine Gegner halten ihre Pläne für geheim. Wie süß.',
   'Sit down, relax, say nothing. I have already heard the question.': 'Setz dich, entspann dich, sag nichts. Ich habe die Frage schon gehört.',
-  'Good evening. I am Big P. The first two turns of advice were on the house. From now on the crystal ball costs money. Or metal, I am not picky.': 'Guten Abend. Ich bin Big P. Die ersten zwei Züge Rat gingen aufs Haus. Ab jetzt kostet die Kristallkugel Geld. Oder Metall, da bin ich nicht wählerisch.',
+  'Good evening. I am Big P. The first two turns of advice were on the house. From now on the crystal ball costs money. Or a lot of metal. And please forgive me if it is foggy now and then.': 'Guten Abend. Ich bin Big P. Die ersten zwei Züge Rat gingen aufs Haus. Ab jetzt kostet die Kristallkugel Geld. Oder viel Metall. Und verzeih mir, wenn sie ab und zu etwas trüb ist.',
   'I looked into the ball and saw you winning. Here is how it started. You find the list next to the map.': 'Ich habe in die Kugel geschaut und dich gewinnen sehen. So hat es angefangen. Die Liste findest du neben der Karte.',
   // The uncles
   'Godfather of the Milky Way': 'Pate der Milchstraße',

@@ -86,6 +86,8 @@ export interface GameState {
   boss?: Boss | null;
   /** Helpers at work: hired in turn `from`, free for the same player again after HELPER_REST turns. */
   hired?: { who: HelperId; player: number; from: number }[];
+  /** Every purchase at Big P. */
+  asked?: { player: number; turn: number }[];
 }
 export type Order =
   | { t: 'move'; ship: number; dest: number | null; land?: boolean }
