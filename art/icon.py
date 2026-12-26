@@ -1,24 +1,24 @@
-"""Draws the tab icon and the home screen icon (Dr. Babsi in 16 by 16 pixels). Run: python3 art/icon.py"""
+"""Draws the tab icon and the home screen icon (Saturn from the start screen in 16 by 16 pixels). Run: python3 art/icon.py"""
 import base64, io, re
 from PIL import Image
-C = {'.': '#123a4c', 'o': '#1c5a68', 'h': '#e8bc50', 'H': '#fce8a0', 'd': '#a87420', 'f': '#fcd4b8', 'F': '#e4a484', 'g': '#14141c', 'w': '#ffffff', 'b': '#28507c', 'r': '#b82030', 'c': '#f4f2ea', 'p': '#e04058'}
+C = {'.': '#0a0a18', 's': '#ffffff', 'b': '#7078a0', 'l': '#f0b078', 'o': '#d07c3c', 'd': '#9c5024', 'D': '#5a2c14', 'r': '#f4e0a8', 'R': '#b89c64'}
 ART = '''
-.....oooooo.....
-...oohhhhhhoo...
-..ohHHhhhhhhho..
-.ohHHhhhhhhhhdo.
-.ohHhhhffhhhhdo.
-ohhhhffffffhhhdo
-ohhggggffgggghdo
-ohhgwbggggbwghdo
-ohhgwwgffgwwghdo
-ohhfggfffFggfhdo
-ohhpfrffffrFphdo
-.ohhffrrrrfFhdo.
-.ohhhffffFFhhdo.
-..odccfFFFccdo..
-..cccccrrccccc..
-.cccccccccccccc.
+..s.........b...
+................
+.....llooo......
+RR..lllooood...s
+rrRllllooooodd..
+r.rrlllooooodd..
+rr.llooooooddD..
+.rrlooooooodDD..
+..rrrooooodddDrR
+b..Rrrroooddd.rr
+....dRrrrrdDD.rr
+.....dDRrrrrrrrr
+......dDDRRrrrR.
+..s.............
+............s...
+.....b..........
 '''.split()
 small = Image.new('RGB', (16, 16)); small.putdata([tuple(int(C[ch][i:i + 2], 16) for i in (1, 3, 5)) for row in ART for ch in row])
 def png(size, name=None):

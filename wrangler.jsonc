@@ -9,6 +9,6 @@
   "routes": [{ "pattern": "bewareofbabsi.de", "custom_domain": true }, { "pattern": "www.bewareofbabsi.de", "custom_domain": true }],
   "workers_dev": true,
   "preview_urls": false,
-  "vars": { "MAIL_FROM": "Beware of Babsi <babsi@bewareofbabsi.de>", "SITE_URL": "https://bewareofbabsi.de" },
+  "vars": { "MAIL_FROM": "Beware of Babsi <game@bewareofbabsi.de>", "SITE_URL": "https://bewareofbabsi.de" },
   "observability": { "enabled": true }
 }
