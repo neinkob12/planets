@@ -5,6 +5,9 @@ import { buildCost, MAX_DEFENSE, MAX_MINES, SHIP_TYPES, SHIPS, TURN_LIMIT } from
 import { allied, applyOrder, cargoUsed, dist, income, newGame, planetById, planetCount, resolveTurn, shipById, turnsNeeded, viewFor, visiting, winTarget } from '../engine/engine.ts';
 import type { BuildKind, GameState, Order, Planet, Ship, ShipType, UncleId } from '../engine/types.ts';
 import { drawMap } from './map.ts';
+import { PORTRAITS } from './portraits.ts';
+import { paintTitle } from './sprites.ts';
+import { STEPS, TUTORIAL_SEED } from './tutorial.ts';
 
 const ME = 0; // The human always sits in seat 0 until online play arrives.
 const SAVE = 'uncles-galaxy-v1';
@@ -21,14 +24,17 @@ let cam = { x: 600, y: 400, z: 1 };
 let queue: string[] = [];
 const dlg = $<HTMLDialogElement>('#dlg');
 
-interface Saved { base: GameState; orders: Order[] }
+let lesson: number | null = null;   // Current tutorial step.
+const portrait = (u: UncleId, cls = '') => `<img class="px ${cls}" src="${PORTRAITS[u]}" alt="${esc(UNCLES[u].name)}">`;
+
+interface Saved { base: GameState; orders: Order[]; lesson?: number | null }
 const hot = (window as any).claude?.hot;
 function load(): Saved | null {
   if (hot?.data?.base) return hot.data;
   try { const s = JSON.parse(localStorage.getItem(SAVE) ?? 'null'); return s?.base?.version === 1 ? s : null; } catch { return null; }
 }
-function save() { try { localStorage.setItem(SAVE, JSON.stringify({ base, orders })); } catch { /* storage can be blocked */ } }
-hot?.snapshot?.(() => base ? { base, orders } : {});
+function save() { try { localStorage.setItem(SAVE, JSON.stringify({ base, orders, lesson })); } catch { /* storage can be blocked */ } }
+hot?.snapshot?.(() => base ? { base, orders, lesson } : {});
 
 function toast(text: string) {
   const t = $('#toast'); t.textContent = text; t.classList.add('on');
@@ -46,23 +52,30 @@ function give(o: Order): boolean {
 
 /* ---------- start screen ---------- */
 function startScreen() {
-  $('#app').innerHTML = `<main class="start"><h1>Uncles of the galaxy</h1>
-  <div class="trio">${Object.values(UNCLES).map(u => `<figure>${u.portrait}<figcaption>${esc(u.name)}</figcaption></figure>`).join('')}</div>
+  base = null; lesson = null;
+  $('#app').innerHTML = `<main class="start"><canvas id="sky" aria-hidden="true"></canvas><div class="box">
+  <h1>Uncles of the galaxy</h1>
+  <div class="trio">${(Object.keys(UNCLES) as UncleId[]).map(u => `<figure>${portrait(u)}<figcaption>${esc(UNCLES[u].name)}</figcaption></figure>`).join('')}</div>
   <form id="new"><label>Your name<input id="pname" maxlength="20" value="Commander" required></label>
-  <label>Computer rivals<select id="bots">${[1, 2, 3, 4, 5].map(n => `<option ${n === 3 ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-  <button class="hot">Start new game</button>${load() ? '<button type="button" data-a="resume">Continue saved game</button>' : ''}</form></main>`;
+  <label>Game<select id="mode"><option value="1">You against 1 computer</option><option value="3" selected>You against 3 computers</option><option value="5">You against 5 computers</option><option value="t3">Teams of two, 4 players</option><option value="t5">Teams of two, 6 players</option></select></label>
+  <button class="hot">Start game</button><button type="button" data-a="learn">Tutorial (5 minutes)</button>${load() ? '<button type="button" data-a="resume">Continue saved game</button>' : ''}</form></div></main>`;
+  paintTitle($<HTMLCanvasElement>('#sky'));
   $('#new').addEventListener('submit', e => {
     e.preventDefault();
-    const n = Number($<HTMLSelectElement>('#bots').value);
-    begin({ base: newGame({ seed: Date.now() % 2 ** 31, players: [{ name: $<HTMLInputElement>('#pname').value.trim() || 'Commander', isBot: false }, ...BOTS.slice(0, n).map(name => ({ name, isBot: true }))] }), orders: [] });
+    const mode = $<HTMLSelectElement>('#mode').value, teams = mode[0] === 't';
+    start(Number(teams ? mode[1] : mode), teams, Date.now() % 2 ** 31);
     help();
   });
 }
+function start(bots: number, teams: boolean, seed: number, step: number | null = null) {
+  const name = $<HTMLInputElement>('#pname').value.trim() || 'Commander';
+  begin({ base: newGame({ seed, teams, players: [{ name, isBot: false }, ...BOTS.slice(0, bots).map(name => ({ name, isBot: true }))] }), orders: [], lesson: step });
+}
 function begin(s: Saved) {
-  base = s.base; orders = s.orders; rebuild(); save();
+  base = s.base; orders = s.orders; lesson = s.lesson ?? null; rebuild(); save();
   const home = view.planets.find(p => p.owner === ME);
-  sel = home ? { kind: 'planet', id: home.id } : null; aiming = [];
-  $('#app').innerHTML = `<main class="game"><header></header><div class="mapbox"><svg id="map" role="img" aria-label="Star map"></svg><div id="banner"></div>
+  sel = home && lesson === null ? { kind: 'planet', id: home.id } : null; aiming = [];
+  $('#app').innerHTML = `<main class="game"><header></header><div id="coach"></div><div class="mapbox"><svg id="map" role="img" aria-label="Star map"></svg><div id="banner"></div>
   <div class="zoom"><button data-a="zoom:1.35" aria-label="Zoom in">+</button><button data-a="zoom:0.74" aria-label="Zoom out">−</button><button data-a="fit" aria-label="Show whole map">⤢</button></div></div><aside></aside></main>`;
   mapInput();
   const box = $('.mapbox').getBoundingClientRect();
@@ -73,16 +86,34 @@ function begin(s: Saved) {
 /* ---------- drawing ---------- */
 function render() {
   const me = view.players[ME], mine = view.planets.filter(p => p.owner === ME);
+  const ctx = { view, orders, sel, aiming };
+  while (lesson !== null && STEPS[lesson]?.done?.(ctx)) { lesson++; save(); }
+  const step = lesson === null ? null : STEPS[lesson];
+  hint = step?.planet?.(ctx) ?? null;
+  const goal = hint;
+  $('#coach').innerHTML = step ? `<div class="coach">${portrait('florian')}<div><p>${step.text}</p><div class="row">${step.done ? '' : `<button class="hot" data-a="learned">${lesson === STEPS.length - 1 ? 'Finish' : 'Next'}</button>`}<span class="soft">Step ${lesson! + 1} of ${STEPS.length}</span>${lesson === STEPS.length - 1 ? '' : '<button class="plain" data-a="quit">Skip tutorial</button>'}</div></div></div>` : '';
   $('header').innerHTML = `<div class="stat"><b>${view.turn} / ${TURN_LIMIT}</b><span>Turn</span></div>
   <div class="stat"><b>${me.credits}</b><span>Credits (+${mine.reduce((n, p) => n + income(p), 0)})</span></div>
-  <div class="stat"><b>${mine.length} / ${winTarget(view)}</b><span>Planets to win</span></div>
+  <div class="stat"><b>${view.planets.filter(p => p.owner !== null && (view.teams ? p.owner < 2 : p.owner === ME)).length} / ${winTarget(view)}</b><span>${view.teams ? 'Team planets' : 'Planets to win'}</span></div>
   <div class="go"><button data-a="players">Rivals</button><button data-a="menu">Menu</button><button data-a="undo" ${orders.length ? '' : 'disabled'}>Undo</button><button class="hot" data-a="end" ${view.winners ? 'disabled' : ''}>End turn</button></div>`;
   $('aside').innerHTML = panel();
   const first = aiming.length ? shipById(view, aiming[0]) : null;
   $('#banner').innerHTML = first ? `<div class="banner"><span>Tap a planet to send ${aiming.length > 1 ? aiming.length + ' ships' : esc(first.name)}.</span><button data-a="cancel">Cancel</button></div>` : '';
+  if (goal !== null) showPlanet(planetById(view, goal)!);
   drawCam(); paint();
+  const target = step?.at?.(ctx), el = target ? document.querySelector<HTMLElement>(target) : null;
+  if (el) { el.classList.add('blink'); if (el.closest('aside')) blinkEl = el; }
 }
-function paint() { $('#map').innerHTML = drawMap(view, ME, sel, aiming.map(id => shipById(view, id)!).filter(Boolean)); }
+let hint: number | null = null, blinkEl: HTMLElement | null = null;
+function paint() { $('#map').innerHTML = drawMap(view, ME, sel, aiming.map(id => shipById(view, id)!).filter(Boolean), hint); }
+/** Tutorial: moves the camera when the blinking planet is out of sight. */
+function showPlanet(p: Planet) {
+  const m = $('#map'), w = m.clientWidth, h = m.clientHeight, x = (p.x - cam.x) * cam.z + w / 2, y = (p.y - cam.y) * cam.z + h / 2;
+  if (x > 40 && x < w - 100 && y > 90 && y < h - 40) return;
+  const home = view.planets.find(q => q.owner === ME) ?? p;
+  cam = { x: (p.x + home.x) / 2, y: (p.y + home.y) / 2, z: clampZ(Math.min(1.5, (w - 220) / (Math.abs(p.x - home.x) + 1), (h - 200) / (Math.abs(p.y - home.y) + 1))) };
+  cam.z = Math.max(0.3, cam.z); cam.y -= 25 / cam.z; cam.x += 30 / cam.z;
+}
 function drawCam() {
   const m = $('#map'), w = m.clientWidth / cam.z, h = m.clientHeight / cam.z;
   m.classList.toggle('far', cam.z < 0.5);
@@ -94,29 +125,20 @@ const owner = (id: number | null) => id === null ? '<span class="soft">Unclaimed
 function shipRow(x: Ship) {
   const load = [x.colonists && `${x.colonists} colonists`, x.minerals && `${x.minerals} minerals`].filter(Boolean).join(', ');
   const to = x.dest === null ? '' : `to ${planetById(view, x.dest)!.name}`;
-  return `<button class="item" data-a="ship:${x.id}"><span><i class="dot" style="background:${view.players[x.owner].color}"></i>${esc(x.name)}<small>${esc([to, load].filter(Boolean).join(' · ') || (x.owner === ME ? 'Waiting for orders' : view.players[x.owner].name))}</small></span><span aria-hidden="true">›</span></button>`;
+  return `<button class="item" data-a="ship:${x.id}"><span><i class="dot" style="background:${view.players[x.owner].color}"></i>${esc(x.name)}<small>${esc([to, load].filter(Boolean).join(' / ') || (x.owner === ME ? 'Waiting for orders' : view.players[x.owner].name))}</small></span><span aria-hidden="true">›</span></button>`;
 }
 function panel(): string {
-  const guide = tutorial();
-  if (sel?.kind === 'ship') { const x = shipById(view, sel.id); if (x) return guide + shipPanel(x); }
-  if (sel?.kind === 'planet') { const p = planetById(view, sel.id); if (p) return guide + planetPanel(p); }
+  if (sel?.kind === 'ship') { const x = shipById(view, sel.id); if (x) return shipPanel(x); }
+  if (sel?.kind === 'planet') { const p = planetById(view, sel.id); if (p) return planetPanel(p); }
   const fleet = view.ships.filter(x => x.owner === ME);
-  return `${guide}<h2>Your fleet</h2><div class="list">${fleet.map(shipRow).join('') || '<p class="soft">No ships yet. Build one at a shipyard.</p>'}</div>`;
-}
-function tutorial(): string {
-  if (view.turn > 1) return '';
-  const did = (f: (o: Order) => boolean) => orders.some(f);
-  const step = !did(o => o.t === 'transfer' && o.colonists > 0) ? 'Open your Freighter and fill it with colonists.'
-    : !did(o => o.t === 'move') ? 'Press Send somewhere, then tap a grey planet nearby.'
-    : !did(o => o.t === 'build') ? 'Tap your home planet and build a mine.' : 'All set. Press End turn.';
-  return `<div class="paper tip"><b>First turn:</b> ${step}</div>`;
+  return `<h2>Your fleet</h2><div class="list">${fleet.map(shipRow).join('') || '<p class="soft">No ships yet. Build one at a shipyard.</p>'}</div>`;
 }
 function planetPanel(p: Planet): string {
   const orbit = view.ships.filter(x => x.at === p.id), mine = orbit.filter(x => x.owner === ME);
   const ships = orbit.length ? `<h3>In orbit</h3><div class="list">${orbit.map(shipRow).join('')}</div>` : '';
   if (p.uncle) {
     const u = UNCLES[p.uncle];
-    return `<div class="row face">${u.portrait}<div><h2>${esc(p.name)}</h2><p>${esc(u.name)}</p><p class="soft">${esc(u.title)}</p></div></div>
+    return `<div class="row face">${portrait(p.uncle)}<div><h2>${esc(p.name)}</h2><p>${esc(u.name)}</p><p class="soft">${esc(u.title)}</p></div></div>
     ${mine.length ? `<button class="hot" data-a="visit:${p.uncle}">Talk to ${esc(u.name)}</button>` : '<p>Send any ship here to meet him, get quests and refuel for free.</p>'}${ships}`;
   }
   const head = `<div><h2>${esc(p.name)}</h2>${owner(p.owner)}</div>`;
@@ -144,7 +166,7 @@ function shipPanel(x: Ship): string {
   const free = c.cargo - cargoUsed(x), home = p?.owner === ME ? p : undefined;
   const cargo = (what: 'colonists' | 'minerals', label: string) => {
     const have = home ? home[what] - (what === 'colonists' ? 10 : 0) : 0, max = Math.min(free, have), some = Math.min(max, 50);
-    const b = (n: number, t: string) => `<button data-a="cargo:${x.id}:${what}:${n}" ${n === 0 ? 'disabled' : ''}>${t}</button>`;
+    const b = (n: number, t: string) => `<button class="${t.toLowerCase()}" data-a="cargo:${x.id}:${what}:${n}" ${n === 0 ? 'disabled' : ''}>${t}</button>`;
     return `<div><p>${label}: <b>${x[what]}</b></p>${home ? `<div class="row">${b(Math.max(0, some), '+50')}${b(Math.max(0, max), 'Fill')}${b(-x[what], 'Unload')}</div>` : ''}</div>`;
   };
   return `${head}<div class="facts">${hull}${fact(`${Math.floor(x.fuel)}/${c.tank}`, 'Fuel')}${fact(`${cargoUsed(x)}/${c.cargo}`, 'Cargo')}${fact(c.speed, 'Speed')}</div>
@@ -167,7 +189,7 @@ dlg.addEventListener('cancel', e => { e.preventDefault(); next(); });
 const okBtn = (t = 'Close') => `<button class="hot" data-a="next">${t}</button>`;
 const line = (u: UncleId) => { const g = UNCLES[u].greetings; return g[(view.turn + u.length) % g.length]; };
 function uncleSays(u: UncleId, text: string, extra = '', button = 'Okay') {
-  return `<div class="uncle"><div class="pic" style="background:${UNCLES[u].color}">${UNCLES[u].portrait.replace('<svg', '<svg preserveAspectRatio="xMidYMin slice"')}</div><div class="pad"><h2>${esc(UNCLES[u].name)}</h2><p class="say">${esc(text)}</p>${extra}${okBtn(button)}</div></div>`;
+  return `<div class="uncle">${portrait(u)}<div class="pad"><h2>${esc(UNCLES[u].name)}</h2><p class="say">${esc(text)}</p>${extra}${okBtn(button)}</div></div>`;
 }
 function visitHtml(u: UncleId, text = line(u)): string {
   const def = UNCLES[u], active = view.quests.find(q => q.uncle === u);
@@ -180,18 +202,18 @@ function visitHtml(u: UncleId, text = line(u)): string {
   ${active ? `<button data-a="deliver:${u}" ${can ? '' : 'disabled'}>${can ? 'Hand it over' : `You still need ${q.need.resource === 'credits' ? 'more credits' : 'minerals in your cargo hold'}`}</button>` : `<button data-a="accept:${u}:${i}">Accept quest</button>`}</div>`, 'Leave');
 }
 function help() {
-  popup(`<div class="pad"><h2>How to win</h2><p>Own ${winTarget(view)} planets, alone or together with one ally. If nobody manages it by turn ${TURN_LIMIT}, the biggest empire wins.</p>
+  popup(`<div class="pad"><h2>How to win</h2><p>Own ${winTarget(view)} planets, ${view.teams ? `together with your partner ${esc(view.players[1].name)}` : 'alone or together with one ally'}. If nobody manages it by turn ${TURN_LIMIT}, the biggest empire wins.</p>
   <p><b>Everyone moves at the same time.</b> Give all your orders, then press End turn.</p>
   <p><b>Colonists</b> claim planets and pay taxes. <b>Mines</b> dig minerals and fuel. <b>Minerals and credits</b> buy ships.</p>
-  <p><b>The uncles</b> live near the middle. Send a ship to visit them for quests. They will also bother you now and then.</p>${okBtn('Got it')}</div>`);
+  <p><b>The uncles</b> live near the middle. Send a ship to visit them for quests. They will also bother you now and then.</p>${okBtn('Start')}</div>`);
 }
 function playersPop() {
   const target = view.players.map(p => {
     const mine = view.pledges[ME].includes(p.id), theirs = view.pledges[p.id].includes(ME);
     const label = mine && theirs ? 'End alliance' : theirs ? 'Accept alliance' : mine ? 'Withdraw offer' : 'Offer alliance';
-    return `<div class="row" style="justify-content:space-between"><div>${owner(p.id)}<p class="soft">${p.alive ? `${planetCount(view, p.id)} planets${mine && theirs ? ', your ally' : ''}` : 'Wiped out'}</p></div>${p.id === ME || !p.alive ? '' : `<button data-a="pledge:${p.id}:${mine ? 0 : 1}">${label}</button>`}</div>`;
+    return `<div class="row" style="justify-content:space-between"><div>${owner(p.id)}<p class="soft">${p.alive ? `${planetCount(view, p.id)} planets${mine && theirs ? ', your ally' : ''}` : 'Wiped out'}</p></div>${p.id === ME || !p.alive || view.teams ? '' : `<button data-a="pledge:${p.id}:${mine ? 0 : 1}">${label}</button>`}</div>`;
   });
-  return `<div class="pad"><h2>Rivals</h2>${target.join('')}<p class="soft">Allies share the victory, do not shoot each other and can refuel at each other's planets. You can have one ally.</p>${okBtn()}</div>`;
+  return `<div class="pad"><h2>Rivals</h2>${target.join('')}<p class="soft">${view.teams ? 'Teams of two are fixed in this game. Partners win together.' : 'You can have one ally.'} Allies share the victory, do not shoot each other and can refuel at each other's planets.</p>${okBtn()}</div>`;
 }
 
 function endTurn() {
@@ -202,7 +224,7 @@ function endTurn() {
   if (sel && !(sel.kind === 'ship' ? shipById(view, sel.id) : planetById(view, sel.id))) sel = null;
   render();
   const big = ['conquest', 'victory', 'diplomacy'], news = [...view.news].sort((a, b) => Number(big.includes(b.kind)) - Number(big.includes(a.kind)));
-  popup(`<div class="paper pad"><h2>The Stefan Times</h2><p style="text-align:center">Turn ${view.turn} edition</p><ul>${news.map(n => `<li class="${big.includes(n.kind) ? 'big' : ''}">${esc(n.text)}</li>`).join('') || '<li>Nothing happened. Stefan opened another bottle of red.</li>'}</ul>${okBtn('Continue')}</div>`);
+  popup(`<div class="paper pad"><h2>The Stefan Times</h2><p class="date"><span>Turn ${view.turn}</span><span>Price: one glass of red</span></p><ul>${news.map(n => `<li class="${big.includes(n.kind) ? 'big' : ''}">${esc(n.text)}</li>`).join('') || '<li>No news today.</li>'}</ul>${okBtn('Continue')}</div>`);
   for (const n of view.news) if (n.uncle) popup(uncleSays(n.uncle, n.text));
   const met = new Set(view.ships.filter(x => x.owner === ME && x.at !== null && !before.has(`${x.id}:${x.at}`)).map(x => planetById(view, x.at!)!.uncle).filter(Boolean) as UncleId[]);
   for (const u of met) popup(visitHtml(u));
@@ -226,9 +248,12 @@ function act(a: string) {
   const [cmd, x, y, z] = a.split(':'), id = Number(x);
   switch (cmd) {
     case 'resume': { const s = load(); if (s) begin(s); return; }
+    case 'learn': return start(1, false, TUTORIAL_SEED, 0);
+    case 'learned': lesson = lesson === STEPS.length - 1 ? null : lesson! + 1; save(); break;
+    case 'quit': lesson = null; save(); break;
     case 'restart': queue = []; dlg.close(); return startScreen();
     case 'next': return next();
-    case 'menu': return popup(`<div class="pad"><h2>Menu</h2><p class="soft">Your game saves itself in this browser.</p><button data-a="help">How to play</button><button data-a="restart">Back to start screen</button>${okBtn('Keep playing')}</div>`);
+    case 'menu': return popup(`<div class="pad"><h2>Menu</h2><p class="soft">Your game saves itself in this browser.</p><button data-a="help">Rules</button><button data-a="restart">Back to start screen</button>${okBtn('Keep playing')}</div>`);
     case 'help': help(); return next();
     case 'players': return popup(playersPop());
     case 'pledge': give({ t: 'pledge', to: id, on: y === '1' }); dlg.innerHTML = playersPop(); break;
@@ -254,11 +279,11 @@ function act(a: string) {
     case 'build': give({ t: 'build', planet: id, kind: y as BuildKind }); break;
     case 'yard': give({ t: 'ship', planet: id, ship: y as ShipType }); break;
   }
-  if (base) { const side = $('aside').scrollTop; render(); $('aside').scrollTop = ['ship', 'aim'].includes(cmd) ? 0 : side; }
+  if (base) { const side = $('aside').scrollTop; render(); $('aside').scrollTop = ['ship', 'aim'].includes(cmd) ? 0 : side; blinkEl?.scrollIntoView({ block: 'nearest' }); blinkEl = null; }
 }
 document.addEventListener('click', e => { const b = (e.target as Element).closest<HTMLElement>('[data-a]'); if (b && !(b as HTMLButtonElement).disabled) act(b.dataset.a!); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && aiming.length && !dlg.open) act('cancel'); });
-addEventListener('resize', () => { if (base && document.querySelector('#map')) drawCam(); });
+addEventListener('resize', () => { const sky = document.querySelector<HTMLCanvasElement>('#sky'); if (sky) paintTitle(sky); else if (base && document.querySelector('#map')) drawCam(); });
 
 const clampZ = (z: number) => Math.max(0.25, Math.min(4, z));
 /** Drag to pan, wheel or pinch to zoom, tap to select. */
@@ -284,7 +309,7 @@ function tapMap(at: { x: number; y: number }) {
   const p = near(view.planets), x = near(view.ships.filter(s => s.at === null));
   if (aiming.length) { if (p) sendTo(p); return; }
   sel = x && (!p || dist(x, at) < dist(p, at)) ? { kind: 'ship', id: x.id } : p ? { kind: 'planet', id: p.id } : null;
-  render(); $('aside').scrollTop = 0;
+  render(); $('aside').scrollTop = 0; blinkEl?.scrollIntoView({ block: 'nearest' }); blinkEl = null;
 }
 const saved = hot?.data?.base ? hot.data as Saved : null;
 if (saved) begin(saved); else startScreen();

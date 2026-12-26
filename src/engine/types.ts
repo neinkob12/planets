@@ -57,6 +57,8 @@ export interface GameState {
   completed: string[][];
   news: News[];
   winners: number[] | null;
+  /** Fixed teams of two: players 0+1, 2+3, 4+5. */
+  teams?: boolean;
 }
 export type Order =
   | { t: 'move'; ship: number; dest: number | null; land?: boolean }
@@ -76,8 +78,6 @@ export interface QuestDef {
 }
 export interface UncleDef {
   id: UncleId; name: string; title: string; planet: string; color: string;
-  /** Inline <svg viewBox="0 0 200 200"> cartoon portrait. */
-  portrait: string;
   greetings: string[];
   /** Used when his random event hits a player. {planet} and {amount} are filled in. */
   eventLines: string[];

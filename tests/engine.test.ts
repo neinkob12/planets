@@ -141,3 +141,15 @@ it('a tiny colony still accepts unloaded minerals', () => {
   expect(applyOrder(s, 0, { t: 'transfer', ship: ship.id, minerals: -20, colonists: 0 })).toBeNull();
   expect(applyOrder(s, 0, { t: 'transfer', ship: ship.id, minerals: 0, colonists: 1 })).not.toBeNull();
 });
+
+it('team games: partners are allied for good and win together', () => {
+  const players = Array.from({ length: 6 }, (_, i) => ({ name: 'P' + i, isBot: true }));
+  for (let seed = 1; seed <= 3; seed++) {
+    let s = newGame({ seed, players, teams: true });
+    expect(allied(s, 0, 1) && allied(s, 2, 3) && allied(s, 4, 5)).toBe(true);
+    expect(applyOrder(s, 0, { t: 'pledge', to: 1, on: false })).not.toBeNull();
+    while (!s.winners) s = resolveTurn(s, s.players.map(p => p.alive ? botOrders(viewFor(s, p.id), p.id) : []));
+    expect(s.winners).toHaveLength(2);
+    expect(s.winners[0] >> 1).toBe(s.winners[1] >> 1);
+  }
+});

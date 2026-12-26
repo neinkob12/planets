@@ -25,15 +25,19 @@ export const turnsNeeded = (ship: Ship, to: { x: number; y: number }) => Math.ce
 export const cargoUsed = (ship: Ship) => ship.minerals + ship.colonists;
 export const income = (p: Planet) => Math.floor(p.colonists / 12);
 export const planetCount = (s: GameState, id: number) => s.planets.filter(p => p.owner === id).length;
-export const winTarget = (s: GameState) => Math.ceil(s.planets.filter(p => !p.uncle).length * WIN_SHARE[s.players.length]);
+export const winTarget = (s: GameState) => Math.ceil(s.planets.filter(p => !p.uncle).length * WIN_SHARE[s.teams ? s.players.length / 2 : s.players.length]);
 
-export function newGame(opts: { players: { name: string; isBot: boolean }[]; seed: number }): GameState {
+/** The fixed partner in a team game. */
+export const partner = (id: number) => id ^ 1;
+
+export function newGame(opts: { players: { name: string; isBot: boolean }[]; seed: number; teams?: boolean }): GameState {
   const n = opts.players.length;
   if (n < 2 || n > 6) throw new Error('A game needs 2 to 6 players');
+  if (opts.teams && (n % 2 || n < 4)) throw new Error('Teams need 4 or 6 players');
   const s: GameState = {
     version: 1, turn: 1, seed: opts.seed | 0, nextId: 1, width: 1200, height: 800,
     players: opts.players.map((p, id) => ({ id, name: p.name, isBot: p.isBot, color: COLORS[id], credits: 400, alive: true })),
-    planets: [], ships: [], pledges: opts.players.map(() => []), quests: [], completed: opts.players.map(() => []), news: [], winners: null,
+    planets: [], ships: [], pledges: opts.players.map((_, id) => opts.teams ? [partner(id)] : []), quests: [], completed: opts.players.map(() => []), news: [], winners: null, teams: !!opts.teams,
   };
   const names = [...PLANET_NAMES];
   const add = (x: number, y: number, extra: Partial<Planet> = {}): Planet => {
@@ -48,6 +52,8 @@ export function newGame(opts: { players: { name: string; isBot: boolean }[]; see
   const cx = s.width / 2, cy = s.height / 2, spin = rand(s) * Math.PI * 2;
   const seats = opts.players.map((_, i) => i);
   for (let i = seats.length - 1; i > 0; i--) { const j = Math.floor(rand(s) * (i + 1)); [seats[i], seats[j]] = [seats[j], seats[i]]; }
+  // Teammates start next to each other.
+  if (opts.teams) seats.sort((a, b) => (a >> 1) - (b >> 1) || a - b);
   seats.forEach((owner, i) => {
     const a = spin + (i / n) * Math.PI * 2;
     const home = add(cx + Math.cos(a) * 470, cy + Math.sin(a) * 300,
@@ -129,6 +135,7 @@ export function applyOrder(s: GameState, me: number, o: Order): string | null {
       return null;
     }
     case 'pledge': {
+      if (s.teams) return 'Teams are fixed in this game';
       if (o.to === me || !s.players[o.to]?.alive) return 'Unknown player';
       if (o.on && s.pledges[me].some(id => id !== o.to && allied(s, me, id))) return 'You can only have one ally';
       // One open offer at a time keeps alliances to pairs.
@@ -331,9 +338,9 @@ function finish(s: GameState) {
   // More planets first, then more colonists as the tie-break.
   const people = (t: number[]) => s.planets.reduce((n, p) => n + (p.owner !== null && t.includes(p.owner) ? p.colonists : 0), 0);
   teams.sort((a, b) => size(b) - size(a) || people(b) - people(a));
-  const best = teams[0] ?? [], alive = s.players.filter(p => p.alive).length;
-  if (alive <= 1 || size(best) >= winTarget(s) || s.turn >= TURN_LIMIT) {
-    s.winners = best;
+  const best = teams[0] ?? [], rivals = s.players.some(p => p.alive && !best.includes(p.id));
+  if (!rivals || size(best) >= winTarget(s) || s.turn >= TURN_LIMIT) {
+    s.winners = s.teams && best.length ? [best[0] & ~1, best[0] | 1] : best;
     s.news.push({ kind: 'victory', to: null, text: `${s.winners.map(id => s.players[id].name).join(' and ')} won the galaxy!` });
   }
 }

@@ -11,9 +11,11 @@ A turn-based space strategy game for the browser, in the spirit of classic play-
 - `src/engine/data.ts`: ship stats, prices, turn limit and win condition
 - `src/engine/engine.ts`: the rules (no browser code, so a server can run them later)
 - `src/engine/ai.ts`: computer rivals
-- `src/ui/`: map, panels and pop-ups
+- `src/ui/`: map, panels, pop-ups and pixel sprites
+- `src/ui/tutorial.ts`: the guided first game
+- `art/`: drawings the pixel portraits were made from
 
 ## Plan
-1. Playable game against computer rivals (done)
+1. Playable game against computer rivals (done, with tutorial and teams of two)
 2. Online play for up to 6: email and password login, email codes, invites, turns that run when everyone is ready or after 24 hours
 3. More uncles, quests and events

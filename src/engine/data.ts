@@ -17,11 +17,11 @@ export const MAX_DEFENSE = 20;
 export const MAX_COLONISTS = 1500;
 export const VISION = 190;
 export const TURN_LIMIT = 40;
-/** Share of planets needed to win, by number of players (index). */
-export const WIN_SHARE = [0, 0, 0.6, 0.45, 0.4, 0.35, 0.33];
+/** Share of planets needed to win, by number of sides (index). */
+export const WIN_SHARE = [0, 0, 0.6, 0.5, 0.4, 0.35, 0.33];
 export function buildCost(kind: BuildKind, level: number): { credits: number; minerals: number } {
   if (kind === 'mine') return { credits: 20 + level * 6, minerals: 5 };
   if (kind === 'defense') return { credits: 25 + level * 4, minerals: 10 };
   return { credits: 250, minerals: 120 };
 }
-export const COLORS = ['#4cc9f0', '#ff6b6b', '#ffd166', '#7ae582', '#c792ea', '#ff9f5a'];
+export const COLORS = ['#55e0ff', '#ff5a50', '#ffe04a', '#62e060', '#e27cff', '#ff9a3c'];

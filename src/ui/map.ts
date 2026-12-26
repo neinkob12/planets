@@ -2,46 +2,53 @@ import { UNCLES } from '../content/uncles.ts';
 import { SHIPS, VISION } from '../engine/data.ts';
 import { allied, fuelNeeded, planetById, turnsNeeded } from '../engine/engine.ts';
 import type { GameState, Planet, Ship } from '../engine/types.ts';
+import { PORTRAITS } from './portraits.ts';
+import { planetSprite, shipSprite } from './sprites.ts';
 
-const GROUND = ['#a58fa8', '#8f9aa8', '#b09a86', '#94a08c'];
-const stars = Array.from({ length: 260 }, (_, i) => {
-  const f = (k: number) => { const v = Math.sin(i * k) * 43758.5; return v - Math.floor(v); };
-  return `<circle cx="${(f(12.9) * 1700 - 250).toFixed(0)}" cy="${(f(78.2) * 1200 - 200).toFixed(0)}" r="${(0.5 + f(3.7) * 1.2).toFixed(1)}" opacity="${(0.25 + f(9.1) * 0.6).toFixed(2)}"/>`;
-}).join('');
-const rocket = (x: number, y: number, deg: number, color: string, k = 1) =>
-  `<path transform="translate(${x} ${y}) rotate(${deg}) scale(${k})" d="M8 0Q2-5-5-5L-3 0-5 5Q2 5 8 0Z" fill="${color}" stroke="#120a1a" stroke-width="1"/>`;
+type Sel = { kind: string; id: number } | null;
+const GROUND = ['#8c8478', '#7c8890', '#94785c', '#7e8a6c'];
+const f = (i: number, k: number) => { const v = Math.sin(i * k) * 43758.5; return v - Math.floor(v); };
+const stars = Array.from({ length: 300 }, (_, i) =>
+  `<rect x="${(f(i, 12.9) * 1700 - 250).toFixed(0)}" y="${(f(i, 78.2) * 1200 - 200).toFixed(0)}" width="1.5" height="1.5" fill="${['#fff', '#7d8494', '#4d5361'][i % 3]}"/>`).join('');
+const grid = Array.from({ length: 13 }, (_, i) => `M${i * 100} 0V800${i < 9 ? `M0 ${i * 100}H1200` : ''}`).join('');
+const coords = Array.from({ length: 12 }, (_, i) => `<text x="${i * 100 + 4}" y="-5">${'ABCDEFGHIJKL'[i]}</text>${i < 8 ? `<text x="-14" y="${i * 100 + 14}">${i + 1}</text>` : ''}`).join('');
+const ship = (x: number, y: number, color: string, k = 1) => `<image class="px" href="${shipSprite(color)}" x="${x - 4.5 * k}" y="${y - 4 * k}" width="${9 * k}" height="${8 * k}"/>`;
+/** Corner brackets, the classic selection cursor. */
+const brackets = (x: number, y: number, r: number, cls: string) => {
+  const l = r * .5, c = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => `M${x + a * r} ${y + b * (r - l)}V${y + b * r}H${x + a * (r - l)}`).join('');
+  return `<path class="${cls}" d="${c}" fill="none" stroke-width="2"/>`;
+};
+const label = (x: number, y: number, text: string, color: string, extra = '') => `<text ${extra} x="${x}" y="${y}" text-anchor="middle" font-size="14" fill="${color}" stroke="#000" stroke-width="3" paint-order="stroke">${text}</text>`;
 
-export function drawMap(s: GameState, me: number, sel: { kind: string; id: number } | null, aiming: Ship[]): string {
+export function drawMap(s: GameState, me: number, sel: Sel, aiming: Ship[], hint: number | null): string {
   const eyes = [...s.planets.filter(p => p.owner !== null && allied(s, me, p.owner)), ...s.ships.filter(x => allied(s, me, x.owner))];
-  const seen = eyes.map(e => `<circle cx="${e.x}" cy="${e.y}" r="${VISION}"/>`).join('');
   const range = aiming.length ? Math.min(...aiming.map(x => x.fuel * 10 / SHIPS[x.type].burn)) : 0;
   const paths = s.ships.filter(x => x.dest !== null).map(x => {
-    const to = planetById(s, x.dest!)!, c = s.players[x.owner].color;
-    return `<line x1="${x.x}" y1="${x.y}" x2="${to.x}" y2="${to.y}" stroke="${c}" stroke-width="1.6" stroke-dasharray="5 5"/>`;
+    const to = planetById(s, x.dest!)!;
+    return `<line x1="${x.x}" y1="${x.y}" x2="${to.x}" y2="${to.y}" stroke="${s.players[x.owner].color}" stroke-dasharray="2 4"/>`;
   }).join('');
-  const flying = s.ships.filter(x => x.at === null).map(x => {
-    const to = x.dest === null ? null : planetById(s, x.dest)!, deg = to ? Math.atan2(to.y - x.y, to.x - x.x) * 180 / Math.PI : -90;
-    return (sel?.kind === 'ship' && sel.id === x.id ? `<circle cx="${x.x}" cy="${x.y}" r="14" fill="none" stroke="#f8ecd9" stroke-width="2"/>` : '') + rocket(x.x, x.y, deg, s.players[x.owner].color, 1.2);
-  }).join('');
-  return `<defs><radialGradient id="shade" cx=".32" cy=".28" r=".85"><stop offset="0" stop-color="#fff" stop-opacity=".4"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#120a1a" stop-opacity=".75"/></radialGradient></defs>
-  <g fill="#3a2450" opacity=".5">${seen}</g><g fill="#f8ecd9">${stars}</g>
-  ${range ? `<circle cx="${aiming[0].x}" cy="${aiming[0].y}" r="${range}" fill="none" stroke="#ff5a3c" stroke-width="1.6" stroke-dasharray="3 6"/>` : ''}
-  ${paths}${s.planets.map(p => planet(s, me, p, sel, aiming)).join('')}${flying}`;
+  const flying = s.ships.filter(x => x.at === null).map(x => (sel?.kind === 'ship' && sel.id === x.id ? brackets(x.x, x.y, 12, 'sel') : '') + ship(x.x, x.y, s.players[x.owner].color, 1.4)).join('');
+  return `<g fill="#0b1626">${eyes.map(e => `<circle cx="${e.x}" cy="${e.y}" r="${VISION}"/>`).join('')}</g>
+  <path d="${grid}" stroke="#1b2836" fill="none"/><g font-size="12" fill="#4f6478">${coords}</g>${stars}
+  ${range ? `<circle cx="${aiming[0].x}" cy="${aiming[0].y}" r="${range}" fill="none" stroke="#ffe95a" stroke-dasharray="3 5"/>` : ''}
+  ${paths}${s.planets.map(p => planet(s, me, p, sel, aiming, hint === p.id)).join('')}${flying}`;
 }
 
-function planet(s: GameState, me: number, p: Planet, sel: { kind: string; id: number } | null, aiming: Ship[]): string {
-  const orbit = s.ships.filter(x => x.at === p.id), r = p.uncle ? 24 : 9 + p.mineralRate * 1.3, c = p.owner === null ? '' : s.players[p.owner].color;
+function planet(s: GameState, me: number, p: Planet, sel: Sel, aiming: Ship[], hinted: boolean): string {
+  const orbit = s.ships.filter(x => x.at === p.id), size = p.uncle ? 44 : 18 + p.mineralRate * 2, r = size / 2, color = p.owner === null ? '' : s.players[p.owner].color;
   const picked = sel?.kind === 'planet' ? sel.id === p.id : orbit.some(x => sel?.kind === 'ship' && x.id === sel.id);
   const far = aiming.length > 0 && aiming.some(x => fuelNeeded(x, p) > x.fuel);
-  const body = p.uncle
-    ? `<clipPath id="c${p.id}"><circle cx="${p.x}" cy="${p.y}" r="${r}"/></clipPath><g clip-path="url(#c${p.id})">${UNCLES[p.uncle].portrait.replace('<svg', `<svg x="${p.x - r}" y="${p.y - r}" width="${r * 2}" height="${r * 2}"`)}</g><circle cx="${p.x}" cy="${p.y}" r="${r}" fill="none" stroke="${UNCLES[p.uncle].color}" stroke-width="3"/>`
-    : `<circle cx="${p.x}" cy="${p.y}" r="${r}" fill="${c || GROUND[p.id % 4]}"/><circle cx="${p.x}" cy="${p.y}" r="${r}" fill="url(#shade)"/>${p.shipyard ? `<ellipse cx="${p.x}" cy="${p.y}" rx="${r + 7}" ry="4" transform="rotate(-18 ${p.x} ${p.y})" fill="none" stroke="#f8ecd9" stroke-width="1.8"/>` : ''}`;
-  // One small rocket per owner in orbit, with a count.
+  const pic = p.uncle ? PORTRAITS[p.uncle] : planetSprite(size, GROUND[p.id % 4], p.id);
+  const body = `<image class="px" href="${pic}" x="${p.x - r}" y="${p.y - r}" width="${size}" height="${size}"/>`
+    + (p.uncle ? `<rect x="${p.x - r}" y="${p.y - r}" width="${size}" height="${size}" fill="none" stroke="${UNCLES[p.uncle].color}" stroke-width="2"/>`
+      : color ? `<circle cx="${p.x}" cy="${p.y}" r="${r + 3}" fill="none" stroke="${color}" stroke-width="2.5" ${allied(s, me, p.owner!) && p.owner !== me ? 'stroke-dasharray="5 3"' : ''}/>` : '')
+    + (p.shipyard ? `<path d="M${p.x - r - 9} ${p.y}h5M${p.x + r + 4} ${p.y}h5M${p.x} ${p.y - r - 9}v5M${p.x} ${p.y + r + 4}v5" stroke="${color}" stroke-width="3"/>` : '');
+  // One ship marker per owner in orbit, with a count.
   const chips = [...new Set(orbit.map(x => x.owner))].map((o, i) => {
-    const n = orbit.filter(x => x.owner === o).length, x = p.x + r + 8, y = p.y - r + 2 + i * 13;
-    return rocket(x, y, -45, s.players[o].color) + (n > 1 ? `<text x="${x + 8}" y="${y + 4}" font-size="11" font-weight="700" fill="${s.players[o].color}">${n}</text>` : '');
+    const n = orbit.filter(x => x.owner === o).length, x = p.x + r + 12, y = p.y - r - 1 + i * 13;
+    return ship(x, y, s.players[o].color) + (n > 1 ? label(x + 11, y + 4, String(n), s.players[o].color) : '');
   }).join('');
   const eta = aiming.length && !far ? Math.max(...aiming.map(x => turnsNeeded(x, p))) : 0;
-  return `<g opacity="${far ? 0.3 : 1}">${picked ? `<circle cx="${p.x}" cy="${p.y}" r="${r + 9}" fill="none" stroke="#f8ecd9" stroke-width="2"/>` : ''}${body}${chips}
-  <text class="name" x="${p.x}" y="${p.y + r + 15}" text-anchor="middle" font-size="12" font-weight="${p.owner === me ? 700 : 600}" fill="${c || '#e6d6e4'}" stroke="#1a0f24" stroke-width="3" paint-order="stroke">${p.name.replace(/[&<>]/g, '')}${eta ? ` (${eta} turn${eta > 1 ? 's' : ''})` : ''}</text></g>`;
+  return `<g data-p="${p.id}" opacity="${far ? 0.3 : 1}">${body}${picked ? brackets(p.x, p.y, r + 10, 'sel') : ''}${hinted ? brackets(p.x, p.y, r + 16, 'hint') : ''}${chips}
+  ${label(p.x, p.y + r + 19, p.name.replace(/[&<>]/g, '') + (eta ? `, ${eta} turn${eta > 1 ? 's' : ''}` : ''), color || '#c4c8cc', 'class="name"')}</g>`;
 }
