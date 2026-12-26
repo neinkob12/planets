@@ -67,8 +67,6 @@ dialog::backdrop{background:#000a}
 .trio figcaption{font-size:clamp(16px,4.4vw,21px)}
 .idea{background:#1d4a58;border-color:#5a93a6 #0a1c22 #0a1c22 #5a93a6}.idea:hover:not(:disabled){background:#285f70}.helper{justify-content:flex-start}.helper img{width:36px;flex:none}.helper:disabled img{opacity:.6}
 .start{padding-block:14px}.half{display:grid;gap:14px;align-content:center}
-@media(min-width:900px){.start>.box:not(.wide){max-width:980px;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:36px;align-items:center;margin:auto}.start h1{font-size:clamp(48px,min(7vw,13vh),84px)}}
-@media(min-width:900px) and (max-height:640px){.start form{gap:7px;padding:12px}.start input,.start select,.start button{min-height:38px}}
 @media(max-width:820px){header .go{flex-wrap:wrap;gap:4px}header .go button{flex:1 1 auto;padding:2px 8px;min-height:40px}}
 .facts:has(>:nth-child(2):last-child){grid-template-columns:auto auto;gap:6px 18px}
 @media(max-width:820px){header .go{display:grid;grid-template-columns:repeat(4,auto)}header .go .hot{grid-column:1/-1;order:9}}
@@ -97,3 +95,11 @@ dialog:has(.paper[data-page="1"]){width:min(1020px,96vw);max-width:none}
 .seer{flex:none;height:auto;min-height:84px}
 @media(min-width:701px){.inside article img:not([data-face]){height:min(190px,22vh);object-fit:cover}}
 @media(min-width:701px){.inside .sheet:nth-child(2) article:first-child h3{padding-right:40px}}@media(max-width:700px){.inside .sheet:first-child article:first-child h3{padding-right:46px}}
+.start:not(.plainbg) h1{white-space:nowrap;font-size:clamp(40px,12.4vw,84px)}.trio{gap:4px}.trio figcaption{white-space:nowrap;font-size:clamp(12px,3.6vw,18px)}
+/* Wide screens: everything on the left, so Saturn has the right side to itself. */
+@media(min-width:900px){.start:not(.plainbg){padding:28px 40px;align-items:start}.start:not(.plainbg)>.box{max-width:min(540px,44vw);gap:22px;margin:0}
+.start:not(.plainbg) h1{font-size:min(6.6vw,13vh,92px)}.start:not(.plainbg) .trio{gap:14px}.start:not(.plainbg) .trio figcaption{font-size:clamp(14px,1.35vw,18px)}.start:not(.plainbg) .half+.half{max-width:400px}}
+@media(min-width:900px) and (max-height:760px){.start:not(.plainbg){padding-block:16px}.start:not(.plainbg)>.box,.start:not(.plainbg) .half{gap:10px}.start:not(.plainbg) form{gap:7px;padding:10px 12px}.start:not(.plainbg) :is(input,select,button){min-height:36px;padding-block:4px}.start:not(.plainbg) .trio{max-width:460px}.start:not(.plainbg) .trio figcaption{font-size:15px}}
+@media(min-width:900px){.start:not(.plainbg) .lang{position:fixed;right:20px;top:16px}}
+@media(min-width:900px) and (max-height:760px){.start:not(.plainbg) #new{grid-template-columns:112px minmax(0,1fr)}#new>:not(label){grid-column:1/-1}.start:not(.plainbg) #new label{min-width:0}}
+@media(min-width:900px) and (max-width:1100px){.start:not(.plainbg) .trio{gap:8px}.start:not(.plainbg) .trio figcaption{font-size:13px}}

@@ -38,7 +38,7 @@ export function paintTitle(c: HTMLCanvasElement) {
   const W = c.width = Math.max(120, Math.round(c.clientWidth / 3)), H = c.height = Math.max(80, Math.round(c.clientHeight / 3)), g = c.getContext('2d')!;
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
   for (let i = 0; i < W * H / 170; i++) { const v = noise(i, 4, 2); g.fillStyle = v > .8 ? '#ffffff' : v > .4 ? '#8a90a0' : '#454a58'; g.fillRect(Math.floor(noise(i, 1, 1) * W), Math.floor(noise(i, 2, 1) * H), 1, 1); }
-  const size = Math.round(Math.min(H * .85, W * .62)), px = Math.round(W * .97 - size), py = Math.round(H * .5 - size * .45), cx = px + size / 2, cy = py + size / 2;
+  const size = Math.round(Math.min(H * .85, W * (W > H ? .5 : .62))), px = Math.round(W * .97 - size), py = Math.round(H * .5 - size * .45), cx = px + size / 2, cy = py + size / 2;
   const ring = (front: boolean) => {
     for (let y = -size; y < size; y++) for (let x = -size; x < size; x++) {
       const u = x * .94 + y * .34, v = (-x * .34 + y * .94) * 4.2, r = Math.hypot(u, v) / size;
