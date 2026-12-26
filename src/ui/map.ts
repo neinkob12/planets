@@ -1,5 +1,5 @@
 import { UNCLES } from '../content/uncles.ts';
-import { SHIPS, VISION } from '../engine/data.ts';
+import { burnOf, metalSum, VISION } from '../engine/data.ts';
 import { allied, fuelNeeded, planetById, turnsNeeded } from '../engine/engine.ts';
 import type { GameState, Planet, Ship } from '../engine/types.ts';
 import { PORTRAITS } from './portraits.ts';
@@ -22,7 +22,7 @@ const label = (x: number, y: number, text: string, color: string, extra = '') =>
 
 export function drawMap(s: GameState, me: number, sel: Sel, aiming: Ship[], hint: number | null): string {
   const eyes = [...s.planets.filter(p => p.owner !== null && allied(s, me, p.owner)), ...s.ships.filter(x => allied(s, me, x.owner))];
-  const range = aiming.length ? Math.min(...aiming.map(x => x.fuel * 10 / SHIPS[x.type].burn)) : 0;
+  const range = aiming.length ? Math.min(...aiming.map(x => x.fuel * 10 / burnOf(x))) : 0;
   const paths = s.ships.filter(x => x.dest !== null).map(x => {
     const to = planetById(s, x.dest!)!;
     return `<line x1="${x.x}" y1="${x.y}" x2="${to.x}" y2="${to.y}" stroke="${s.players[x.owner].color}" stroke-dasharray="2 4"/>`;
@@ -35,7 +35,7 @@ export function drawMap(s: GameState, me: number, sel: Sel, aiming: Ship[], hint
 }
 
 function planet(s: GameState, me: number, p: Planet, sel: Sel, aiming: Ship[], hinted: boolean): string {
-  const orbit = s.ships.filter(x => x.at === p.id), size = p.uncle ? 44 : 18 + p.mineralRate * 2, r = size / 2, color = p.owner === null ? '' : s.players[p.owner].color;
+  const orbit = s.ships.filter(x => x.at === p.id), size = p.uncle ? 44 : 16 + metalSum(p.rates) * 1.5, r = size / 2, color = p.owner === null ? '' : s.players[p.owner].color;
   const picked = sel?.kind === 'planet' ? sel.id === p.id : orbit.some(x => sel?.kind === 'ship' && x.id === sel.id);
   const far = aiming.length > 0 && aiming.some(x => fuelNeeded(x, p) > x.fuel);
   const pic = p.uncle ? PORTRAITS[p.uncle] : planetSprite(size, GROUND[p.id % 4], p.id);

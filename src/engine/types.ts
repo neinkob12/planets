@@ -2,7 +2,12 @@
 export type UncleId = 'micke' | 'stefan' | 'florian';
 export type ShipType = 'scout' | 'freighter' | 'frigate' | 'cruiser' | 'dreadnought';
 export type BuildKind = 'mine' | 'defense' | 'shipyard';
-export type Resource = 'credits' | 'minerals' | 'fuel';
+/** iron: hulls and buildings. titanium: weapons. cobalt: engines. */
+export type Metal = 'iron' | 'titanium' | 'cobalt';
+export type Metals = Record<Metal, number>;
+export type EngineType = 'standard' | 'sprint' | 'saver';
+export type WeaponType = 'laser' | 'cannon' | 'torpedo';
+export interface Design { ship: ShipType; engine: EngineType; weapon: WeaponType }
 
 export interface Player {
   id: number; name: string; color: string; isBot: boolean; credits: number; alive: boolean;
@@ -10,17 +15,18 @@ export interface Player {
 export interface Planet {
   id: number; name: string; x: number; y: number;
   owner: number | null;
-  colonists: number; minerals: number; fuel: number;
+  /** On a planet without owner these are natives, who defend it and join the winner. */
+  colonists: number; metals: Metals; fuel: number;
   mines: number; defense: number; shipyard: boolean;
   /** Richness: how much each mine digs per turn. */
-  mineralRate: number; fuelRate: number;
+  rates: Metals; fuelRate: number;
   /** Ship under construction, launched when the turn resolves. */
-  building: ShipType | null;
+  building: Design | null;
   /** Uncle planets cannot be colonized. Visit them for quests. */
   uncle: UncleId | null;
 }
 export interface Ship {
-  id: number; owner: number; type: ShipType; name: string;
+  id: number; owner: number; type: ShipType; engine: EngineType; weapon: WeaponType; name: string;
   x: number; y: number;
   /** Planet it is orbiting, or null while in deep space. */
   at: number | null;
@@ -28,9 +34,9 @@ export interface Ship {
   dest: number | null;
   /** Land all colonists after arriving (colonize or invade). */
   land: boolean;
-  hp: number; fuel: number; minerals: number; colonists: number;
+  hp: number; fuel: number; metals: Metals; colonists: number;
 }
-/** Uncle quest: bring minerals (from ship cargo) or credits to the uncle's planet. */
+/** Uncle quest: bring metal (from ship cargo) or credits to the uncle's planet. */
 export interface ActiveQuest {
   player: number; uncle: UncleId;
   /** Index into UNCLES[uncle].quests. */
@@ -47,7 +53,7 @@ export interface News {
   uncle?: UncleId;
 }
 export interface GameState {
-  version: 1; turn: number; seed: number; nextId: number;
+  version: 3; turn: number; seed: number; nextId: number;
   width: number; height: number;
   players: Player[]; planets: Planet[]; ships: Ship[];
   /** pledges[a] holds the player ids a wants as ally. Allied only when mutual. */
@@ -56,23 +62,29 @@ export interface GameState {
   /** completed[player] = keys "uncle:questIndex" */
   completed: string[][];
   news: News[];
+  /** Reward ships that arrive when the turn ends. */
+  gifts: { owner: number; ship: ShipType; planet: number }[];
   winners: number[] | null;
+  /** Planets that count for victory, per player. Public knowledge, updated every turn. */
+  scores: number[];
+  /** Who has enough planets right now, and for how many turns in a row. */
+  lead: { ids: number[]; turns: number } | null;
   /** Fixed teams of two: players 0+1, 2+3, 4+5. */
   teams?: boolean;
 }
 export type Order =
   | { t: 'move'; ship: number; dest: number | null; land?: boolean }
   /** Positive loads from the planet, negative unloads. Only at your own planet. */
-  | { t: 'transfer'; ship: number; minerals: number; colonists: number }
+  | { t: 'transfer'; ship: number; metals: Partial<Metals>; colonists: number }
   | { t: 'build'; planet: number; kind: BuildKind }
-  | { t: 'ship'; planet: number; ship: ShipType }
+  | { t: 'ship'; planet: number; ship: ShipType; engine?: EngineType; weapon?: WeaponType }
   | { t: 'pledge'; to: number; on: boolean }
   | { t: 'acceptQuest'; uncle: UncleId; quest: number }
   | { t: 'deliverQuest'; uncle: UncleId };
 
 export interface QuestDef {
   title: string; brief: string; done: string;
-  need: { resource: 'credits' | 'minerals'; amount: number };
+  need: { resource: 'credits' | Metal; amount: number };
   reward: { credits?: number; ship?: ShipType };
   turns: number;
 }

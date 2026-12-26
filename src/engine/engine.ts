@@ -1,7 +1,8 @@
 // Rules engine. No browser or server code in here, so both can run it.
 import { UNCLES } from '../content/uncles.ts';
-import { buildCost, COLORS, MAX_COLONISTS, MAX_DEFENSE, MAX_MINES, SHIPS, TURN_LIMIT, VISION, WIN_SHARE } from './data.ts';
-import type { GameState, News, Order, Planet, Ship, ShipType, UncleId } from './types.ts';
+import { ALLIES_FROM, ALLY_EXTRA, buildCost, burnOf, COLORS, ENGINES, HOLD, MAX_COLONISTS, MAX_DEFENSE, MAX_MINES, METALS, metalSum, MIN_COLONY, noMetal, shipCost, SHIPS, speedOf, TURN_LIMIT, VISION, WEAPONS, WIN_SHARE } from './data.ts';
+import type { Cost } from './data.ts';
+import type { Design, GameState, Metals, News, Order, Planet, Ship, ShipType, UncleId } from './types.ts';
 
 const UNCLE_IDS: UncleId[] = ['micke', 'stefan', 'florian'];
 const PLANET_NAMES = 'Arvo,Brix,Calder,Dromo,Ekho,Fenn,Galt,Hollis,Ixion,Juno Reach,Kestrel,Lumen,Mirra,Nox,Orrin,Pell,Quill,Rusk,Sable,Tarn,Umber,Vesk,Wyn,Xanth,Yarrow,Zephyr,Ashfall,Bramble,Cinder,Dusk,Ember,Frost,Gravel,Haven,Ivory,Jasper,Kelp,Lantern,Marrow,Nettle,Onyx,Pebble'.split(',');
@@ -20,12 +21,19 @@ export const planetById = (s: GameState, id: number) => s.planets.find(p => p.id
 export const shipById = (s: GameState, id: number) => s.ships.find(p => p.id === id);
 export const allied = (s: GameState, a: number, b: number) =>
   a === b || (s.pledges[a].includes(b) && s.pledges[b].includes(a));
-export const fuelNeeded = (ship: Ship, to: { x: number; y: number }) => Math.ceil(dist(ship, to) / 10 * SHIPS[ship.type].burn);
-export const turnsNeeded = (ship: Ship, to: { x: number; y: number }) => Math.ceil(dist(ship, to) / SHIPS[ship.type].speed);
-export const cargoUsed = (ship: Ship) => ship.minerals + ship.colonists;
+export const fuelNeeded = (ship: Ship, to: { x: number; y: number }) => Math.ceil(dist(ship, to) / 10 * burnOf(ship));
+export const turnsNeeded = (ship: Ship, to: { x: number; y: number }) => Math.ceil(dist(ship, to) / speedOf(ship));
+export const cargoUsed = (ship: Ship) => metalSum(ship.metals) + ship.colonists;
 export const income = (p: Planet) => Math.floor(p.colonists / 12);
 export const planetCount = (s: GameState, id: number) => s.planets.filter(p => p.owner === id).length;
-export const winTarget = (s: GameState) => Math.ceil(s.planets.filter(p => !p.uncle).length * WIN_SHARE[s.teams ? s.players.length / 2 : s.players.length]);
+/** Planets needed for victory. Pairs that formed during the game need more than one player alone. */
+export const winTarget = (s: GameState, side = 1) =>
+  Math.ceil(s.planets.filter(p => !p.uncle).length * (WIN_SHARE[s.teams ? s.players.length / 2 : s.players.length] + (!s.teams && side > 1 ? ALLY_EXTRA : 0)));
+const countScores = (s: GameState) => s.players.map(p => s.planets.filter(q => q.owner === p.id && q.colonists >= MIN_COLONY).length);
+/** Colonists that must land to take a planet. */
+export const troopsNeeded = (p: Planet) => Math.floor(p.colonists * 0.5 * (p.owner === null ? 1 : 1 + p.defense * 0.15)) + 1;
+/** Everybody on this player's side, including the player. */
+export const sideOf = (s: GameState, id: number) => s.players.filter(q => q.alive && allied(s, id, q.id)).map(q => q.id);
 
 /** The fixed partner in a team game. */
 export const partner = (id: number) => id ^ 1;
@@ -35,16 +43,18 @@ export function newGame(opts: { players: { name: string; isBot: boolean }[]; see
   if (n < 2 || n > 6) throw new Error('A game needs 2 to 6 players');
   if (opts.teams && (n % 2 || n < 4)) throw new Error('Teams need 4 or 6 players');
   const s: GameState = {
-    version: 1, turn: 1, seed: opts.seed | 0, nextId: 1, width: 1200, height: 800,
+    version: 3, turn: 1, seed: opts.seed | 0, nextId: 1, width: 1200, height: 800,
     players: opts.players.map((p, id) => ({ id, name: p.name, isBot: p.isBot, color: COLORS[id], credits: 400, alive: true })),
-    planets: [], ships: [], pledges: opts.players.map((_, id) => opts.teams ? [partner(id)] : []), quests: [], completed: opts.players.map(() => []), news: [], winners: null, teams: !!opts.teams,
+    planets: [], ships: [], pledges: opts.players.map((_, id) => opts.teams ? [partner(id)] : []), quests: [], completed: opts.players.map(() => []), news: [], gifts: [], winners: null, scores: [], lead: null, teams: !!opts.teams,
   };
-  const names = [...PLANET_NAMES];
+  const names = [...PLANET_NAMES], roll = (from: number, to: number) => from + Math.floor(rand(s) * (to - from + 1));
+  // Most planets are good at one metal and poor at the others, so hauling and trading matter.
+  const richness = (): Metals => { const m = { iron: roll(1, 2), titanium: roll(0, 1), cobalt: roll(0, 1) }; m[pick(s, METALS)] += roll(2, 3); return m; };
   const add = (x: number, y: number, extra: Partial<Planet> = {}): Planet => {
     const p: Planet = {
       id: s.nextId++, name: names.splice(Math.floor(rand(s) * names.length), 1)[0], x: Math.round(x), y: Math.round(y),
-      owner: null, colonists: 0, minerals: 40 + Math.floor(rand(s) * 100), fuel: 40 + Math.floor(rand(s) * 80), mines: 0, defense: 0,
-      shipyard: false, mineralRate: 2 + Math.floor(rand(s) * 4), fuelRate: 2 + Math.floor(rand(s) * 4), building: null, uncle: null, ...extra,
+      owner: null, colonists: 0, metals: { iron: roll(20, 80), titanium: roll(5, 50), cobalt: roll(5, 50) }, fuel: roll(40, 120), mines: 0, defense: 0,
+      shipyard: false, rates: richness(), fuelRate: roll(2, 5), building: null, uncle: null, ...extra,
     };
     s.planets.push(p);
     return p;
@@ -57,31 +67,37 @@ export function newGame(opts: { players: { name: string; isBot: boolean }[]; see
   seats.forEach((owner, i) => {
     const a = spin + (i / n) * Math.PI * 2;
     const home = add(cx + Math.cos(a) * 470, cy + Math.sin(a) * 300,
-      { owner, colonists: 800, minerals: 220, fuel: 200, mines: 6, defense: 6, shipyard: true, mineralRate: 4, fuelRate: 4 });
+      { owner, colonists: 900, metals: { iron: 160, titanium: 60, cobalt: 70 }, fuel: 200, mines: 6, defense: 6, shipyard: true, rates: { iron: 3, titanium: 1, cobalt: 1 }, fuelRate: 4 });
     // Every home gets two neighbours close by, so nobody starts stranded.
     for (const side of [-1, 1]) {
       const inward = Math.atan2(cy - home.y, cx - home.x) + side * 0.65;
       add(home.x + Math.cos(inward) * 110, home.y + Math.sin(inward) * 110);
     }
-    spawnShip(s, home, 'freighter'); spawnShip(s, home, 'scout');
+    spawnShip(s, home, basic('freighter')); spawnShip(s, home, basic('scout'));
   });
   UNCLE_IDS.forEach((id, i) => {
     const a = spin + (i / 3) * Math.PI * 2 + 0.5;
-    add(cx + Math.cos(a) * 120, cy + Math.sin(a) * 100, { uncle: id, name: UNCLES[id].planet, minerals: 0, fuel: 0 });
+    add(cx + Math.cos(a) * 120, cy + Math.sin(a) * 100, { uncle: id, name: UNCLES[id].planet, metals: noMetal(), fuel: 0, rates: noMetal(), fuelRate: 0 });
   });
   const total = 3 + n * 6 + 3;
   for (let tries = 0, gap = 85; s.planets.length < total && tries < 6000; tries++) {
     if (tries % 1000 === 999) gap -= 8;
     const at = { x: 50 + rand(s) * (s.width - 100), y: 50 + rand(s) * (s.height - 100) };
-    if (s.planets.every(p => dist(p, at) > gap)) add(at.x, at.y);
+    if (s.planets.every(p => dist(p, at) > gap)) {
+      // Two of three planets out there are inhabited. The natives resist, but join whoever wins.
+      const p = add(at.x, at.y);
+      if (rand(s) < 0.67) p.colonists = roll(4, 20) * 10;
+    }
   }
+  s.scores = countScores(s);
   s.news.push({ kind: 'info', to: null, text: 'The galaxy is open for business. Load colonists and claim your first planet.' });
   return s;
 }
 
-function spawnShip(s: GameState, p: Planet, type: ShipType, owner = p.owner!): Ship {
+const basic = (ship: ShipType): Design => ({ ship, engine: 'standard', weapon: 'laser' });
+function spawnShip(s: GameState, p: Planet, { ship: type, engine, weapon }: Design, owner = p.owner!): Ship {
   const id = s.nextId++;
-  const ship: Ship = { id, owner, type, name: `${SHIPS[type].label} ${id}`, x: p.x, y: p.y, at: p.id, dest: null, land: false, hp: SHIPS[type].hull, fuel: SHIPS[type].tank, minerals: 0, colonists: 0 };
+  const ship: Ship = { id, owner, type, engine, weapon, name: `${SHIPS[type].label} ${id}`, x: p.x, y: p.y, at: p.id, dest: null, land: false, hp: SHIPS[type].hull, fuel: SHIPS[type].tank, metals: noMetal(), colonists: 0 };
   s.ships.push(ship);
   return ship;
 }
@@ -106,11 +122,13 @@ export function applyOrder(s: GameState, me: number, o: Order): string | null {
     case 'transfer': {
       const ship = myShip(o.ship); if (!ship) return 'Not your ship';
       const p = ship.at === null ? undefined : myPlanet(ship.at); if (!p) return 'The ship must orbit your own planet';
-      if (!Number.isInteger(o.minerals) || !Number.isInteger(o.colonists)) return 'Whole numbers only';
-      if (o.minerals > p.minerals || -o.minerals > ship.minerals) return 'Not enough minerals';
+      const load: Metals = { iron: o.metals?.iron ?? 0, titanium: o.metals?.titanium ?? 0, cobalt: o.metals?.cobalt ?? 0 };
+      if (![...Object.values(load), o.colonists].every(Number.isInteger)) return 'Whole numbers only';
+      for (const m of METALS) if (load[m] > p.metals[m] || -load[m] > ship.metals[m]) return `Not enough ${m}`;
       if ((o.colonists > 0 && o.colonists > p.colonists - 10) || -o.colonists > ship.colonists) return 'Not enough colonists (10 must stay)';
-      if (cargoUsed(ship) + o.minerals + o.colonists > SHIPS[ship.type].cargo) return 'Cargo hold is full';
-      ship.minerals += o.minerals; p.minerals -= o.minerals; ship.colonists += o.colonists; p.colonists -= o.colonists;
+      if (cargoUsed(ship) + metalSum(load) + o.colonists > SHIPS[ship.type].cargo) return 'Cargo hold is full';
+      for (const m of METALS) { ship.metals[m] += load[m]; p.metals[m] -= load[m]; }
+      ship.colonists += o.colonists; p.colonists -= o.colonists;
       if (ship.colonists === 0) ship.land = false;
       return null;
     }
@@ -130,13 +148,16 @@ export function applyOrder(s: GameState, me: number, o: Order): string | null {
       if (!Object.hasOwn(SHIPS, o.ship)) return 'Unknown ship';
       if (!p.shipyard) return 'Needs a shipyard';
       if (p.building) return 'The shipyard is busy this turn';
-      const err = pay(s, me, p, SHIPS[o.ship]); if (err) return err;
-      p.building = o.ship;
+      const design: Design = { ship: o.ship, engine: o.engine ?? 'standard', weapon: o.weapon ?? 'laser' };
+      if (!Object.hasOwn(ENGINES, design.engine) || !Object.hasOwn(WEAPONS, design.weapon)) return 'Unknown part';
+      const err = pay(s, me, p, shipCost(design)); if (err) return err;
+      p.building = design;
       return null;
     }
     case 'pledge': {
       if (s.teams) return 'Teams are fixed in this game';
-      if (o.to === me || !s.players[o.to]?.alive) return 'Unknown player';
+      if (!Number.isInteger(o.to) || o.to === me || !s.players[o.to]?.alive) return 'Unknown player';
+      if (o.on && s.turn < ALLIES_FROM) return `Alliances are possible from turn ${ALLIES_FROM}`;
       if (o.on && s.pledges[me].some(id => id !== o.to && allied(s, me, id))) return 'You can only have one ally';
       // One open offer at a time keeps alliances to pairs.
       s.pledges[me] = o.on ? [o.to] : s.pledges[me].filter(x => x !== o.to);
@@ -144,7 +165,7 @@ export function applyOrder(s: GameState, me: number, o: Order): string | null {
     }
     case 'acceptQuest': {
       if (!Object.hasOwn(UNCLES, o.uncle)) return 'Unknown uncle';
-      const q = UNCLES[o.uncle].quests[o.quest]; if (!q) return 'Unknown quest';
+      const q = Number.isInteger(o.quest) ? UNCLES[o.uncle].quests[o.quest] : undefined; if (!q) return 'Unknown quest';
       if (!visiting(s, me, o.uncle).length) return 'You need a ship at his planet';
       if (s.quests.some(x => x.player === me && x.uncle === o.uncle)) return 'Finish his current quest first';
       if (s.completed[me].includes(`${o.uncle}:${o.quest}`)) return 'Already done';
@@ -155,16 +176,17 @@ export function applyOrder(s: GameState, me: number, o: Order): string | null {
       const a = s.quests.find(x => x.player === me && x.uncle === o.uncle); if (!a) return 'No quest from him';
       const here = visiting(s, me, o.uncle); if (!here.length) return 'You need a ship at his planet';
       const q = UNCLES[o.uncle].quests[a.quest];
+      const what = q.need.resource;
       let left = q.need.amount;
-      if (q.need.resource === 'credits') {
+      if (what === 'credits') {
         if (player.credits < left) return `You need ${left} credits`;
         player.credits -= left;
       } else {
-        if (here.reduce((n, x) => n + x.minerals, 0) < left) return `Bring ${left} minerals in your cargo hold`;
-        for (const x of here) { const take = Math.min(left, x.minerals); x.minerals -= take; left -= take; }
+        if (here.reduce((n, x) => n + x.metals[what], 0) < left) return `Bring ${left} ${what} in your cargo hold`;
+        for (const x of here) { const take = Math.min(left, x.metals[what]); x.metals[what] -= take; left -= take; }
       }
       player.credits += q.reward.credits ?? 0;
-      if (q.reward.ship) spawnShip(s, planetById(s, here[0].at!)!, q.reward.ship, me);
+      if (q.reward.ship) s.gifts.push({ owner: me, ship: q.reward.ship, planet: here[0].at! });
       s.quests = s.quests.filter(x => x !== a);
       s.completed[me].push(`${o.uncle}:${a.quest}`);
       return null;
@@ -172,10 +194,11 @@ export function applyOrder(s: GameState, me: number, o: Order): string | null {
     default: return 'Unknown order';
   }
 }
-function pay(s: GameState, me: number, p: Planet, c: { credits: number; minerals: number }): string | null {
+function pay(s: GameState, me: number, p: Planet, c: Cost): string | null {
   if (s.players[me].credits < c.credits) return `Needs ${c.credits} credits`;
-  if (p.minerals < c.minerals) return `Needs ${c.minerals} minerals on ${p.name}`;
-  s.players[me].credits -= c.credits; p.minerals -= c.minerals;
+  for (const m of METALS) if (p.metals[m] < c[m]) return `Needs ${c[m]} ${m} on ${p.name}`;
+  s.players[me].credits -= c.credits;
+  for (const m of METALS) p.metals[m] -= c[m];
   return null;
 }
 /** A player's ships orbiting the given uncle. */
@@ -215,9 +238,9 @@ export function resolveTurn(prev: GameState, orders: Order[][]): GameState {
 function move(s: GameState) {
   for (const ship of s.ships) {
     if (ship.dest === null) continue;
-    const to = planetById(s, ship.dest)!, d = dist(ship, to), step = Math.min(d, SHIPS[ship.type].speed);
+    const to = planetById(s, ship.dest)!, d = dist(ship, to), step = Math.min(d, speedOf(ship));
     ship.at = null;
-    ship.fuel = Math.max(0, ship.fuel - step / 10 * SHIPS[ship.type].burn);
+    ship.fuel = Math.max(0, ship.fuel - step / 10 * burnOf(ship));
     if (step >= d) { ship.x = to.x; ship.y = to.y; ship.at = to.id; ship.dest = null; }
     else { ship.x += (to.x - ship.x) / d * step; ship.y += (to.y - ship.y) / d * step; }
   }
@@ -233,12 +256,14 @@ function fight(s: GameState, p: Planet) {
   const before = p.defense;
   for (let round = 0; round < 5; round++) {
     const ships = inOrbit(), hits: { ship: Ship | null; dmg: number }[] = [];
-    const shoot = (owner: number, power: number) => {
+    const shoot = (owner: number, power: number, from?: Ship) => {
       const targets: (Ship | null)[] = ships.filter(x => !allied(s, owner, x.owner));
       if (p.owner !== null && !allied(s, owner, p.owner) && p.defense > 0) targets.push(null);
-      if (targets.length && power > 0) hits.push({ ship: pick(s, targets), dmg: power * (0.7 + rand(s) * 0.6) });
+      if (!targets.length || power <= 0) return;
+      const ship = pick(s, targets), w = from && WEAPONS[from.weapon];
+      hits.push({ ship, dmg: power * (0.7 + rand(s) * 0.6) * (!w ? 1 : !ship ? w.planet : SHIPS[ship.type].big ? w.big : w.small) });
     };
-    for (const x of ships) shoot(x.owner, SHIPS[x.type].attack);
+    for (const x of ships) shoot(x.owner, SHIPS[x.type].attack, x);
     if (p.owner !== null) for (let i = 0; i < p.defense; i += 4) shoot(p.owner, Math.min(4, p.defense - i) * 4);
     if (!hits.length) break;
     // All shots land together, so firing order gives no advantage.
@@ -252,6 +277,7 @@ function fight(s: GameState, p: Planet) {
     return `${s.players[id].name} lost ${n} ship${n === 1 ? '' : 's'}`;
   });
   if (p.defense < before) parts.push(`defenses fell from ${before} to ${p.defense}`);
+  else if (before) parts.push(`defense level ${before} held`);
   s.news.push({ kind: 'battle', to: ids, planet: p.id, text: `Battle at ${p.name}: ${parts.join(', ')}.` });
 }
 
@@ -267,8 +293,14 @@ function landings(s: GameState) {
     for (const { id, n } of order) {
       if (n <= 0) continue;
       if (p.owner === null) {
-        p.owner = id; p.colonists = n; p.mines = Math.max(p.mines, 1);
-        s.news.push({ kind: 'colony', to: null, planet: p.id, text: `${s.players[id].name} settled ${p.name}.` });
+        const natives = p.colonists;
+        if (n <= natives * 0.5) {
+          p.colonists = Math.round(natives - n * 0.5);
+          s.news.push({ kind: 'conquest', to: [id], planet: p.id, text: `The natives of ${p.name} chased your ${n} colonists away.` });
+          continue;
+        }
+        p.owner = id; p.colonists = n; p.mines = Math.max(p.mines, 1); p.defense = 1;
+        s.news.push({ kind: 'colony', to: null, planet: p.id, text: `${s.players[id].name} settled ${p.name}${natives ? ' after winning over the natives' : ''}.` });
       } else if (allied(s, p.owner, id)) {
         p.colonists = Math.min(MAX_COLONISTS, p.colonists + n);
       } else {
@@ -286,12 +318,14 @@ function landings(s: GameState) {
 }
 
 function produce(s: GameState) {
+  for (const g of s.gifts) spawnShip(s, planetById(s, g.planet)!, basic(g.ship), g.owner);
+  s.gifts = [];
   for (const p of s.planets) {
     if (p.owner === null) continue;
-    p.minerals += p.mines * p.mineralRate;
+    for (const m of METALS) p.metals[m] += p.mines * p.rates[m];
     p.fuel += p.mines * p.fuelRate;
     s.players[p.owner].credits += income(p);
-    p.colonists = Math.min(MAX_COLONISTS, Math.ceil(p.colonists * 1.05));
+    p.colonists = Math.min(MAX_COLONISTS, Math.ceil(p.colonists * 1.06));
     if (p.building) {
       const x = spawnShip(s, p, p.building);
       s.news.push({ kind: 'info', to: [p.owner], planet: p.id, text: `${x.name} is ready at ${p.name}.` });
@@ -315,8 +349,9 @@ function uncleEvents(s: GameState) {
   if (!mine.length) return;
   const uncle = pick(s, UNCLE_IDS), p = pick(s, mine);
   let amount = 0;
-  if (uncle === 'florian') { // Steals minerals.
-    amount = Math.min(150, Math.floor(p.minerals * 0.3)); p.minerals -= amount;
+  if (uncle === 'florian') { // Steals whatever there is most of.
+    const m = [...METALS].sort((a, b) => p.metals[b] - p.metals[a])[0];
+    amount = Math.min(120, Math.floor(p.metals[m] * 0.3)); p.metals[m] -= amount;
   } else if (uncle === 'micke') { // Collects protection money.
     amount = Math.min(150, Math.floor(victim.credits * 0.12)); victim.credits -= amount;
   } else { // Has a planet shelled.
@@ -333,17 +368,29 @@ function finish(s: GameState) {
     s.pledges[p.id] = []; s.pledges = s.pledges.map(l => l.filter(x => x !== p.id));
     s.news.push({ kind: 'conquest', to: null, text: `${p.name} has been wiped out.` });
   }
-  const teams = s.players.filter(p => p.alive).map(p => s.players.filter(q => q.alive && allied(s, p.id, q.id)).map(q => q.id));
-  const size = (t: number[]) => t.reduce((n, id) => n + planetCount(s, id), 0);
+  s.scores = countScores(s);
+  const sides = s.players.filter(p => p.alive).map(p => sideOf(s, p.id));
+  const size = (t: number[]) => t.reduce((n, id) => n + s.scores[id], 0);
   // More planets first, then more colonists as the tie-break.
   const people = (t: number[]) => s.planets.reduce((n, p) => n + (p.owner !== null && t.includes(p.owner) ? p.colonists : 0), 0);
-  teams.sort((a, b) => size(b) - size(a) || people(b) - people(a));
-  const best = teams[0] ?? [], rivals = s.players.some(p => p.alive && !best.includes(p.id));
-  if (!rivals || size(best) >= winTarget(s) || s.turn >= TURN_LIMIT) {
-    s.winners = s.teams && best.length ? [best[0] & ~1, best[0] | 1] : best;
+  // At the end a pair only beats a single player when it is ahead per person.
+  const rank = (t: number[]) => size(t) / (s.teams ? 1 : t.length);
+  sides.sort((a, b) => rank(b) - rank(a) || people(b) - people(a));
+  const best = sides[0] ?? [], rivals = s.players.some(p => p.alive && !best.includes(p.id));
+  const win = (t: number[]) => {
+    s.winners = s.teams && t.length ? [t[0] & ~1, t[0] | 1] : t;
     s.news.push({ kind: 'victory', to: null, text: `${s.winners.map(id => s.players[id].name).join(' and ')} won the galaxy!` });
-  }
+  };
+  if (!rivals || s.turn >= TURN_LIMIT) return win(best);
+  // Enough planets is not enough: the leader has to hold them for a few turns while everybody attacks.
+  const ahead = sides.filter(t => size(t) >= winTarget(s, t.length)).sort((a, b) => size(b) - size(a))[0];
+  if (!ahead) { if (s.lead) s.news.push({ kind: 'victory', to: null, text: `${names(s, s.lead.ids)} lost the lead. The race is open again.` }); s.lead = null; return; }
+  s.lead = { ids: ahead, turns: s.lead?.ids.join() === ahead.join() ? s.lead.turns + 1 : 1 };
+  if (s.lead.turns > HOLD) return win(ahead);
+  const left = HOLD + 1 - s.lead.turns;
+  s.news.push({ kind: 'victory', to: null, text: `${names(s, ahead)} will win in ${left} turn${left > 1 ? 's' : ''} unless somebody takes planets away!` });
 }
+const names = (s: GameState, ids: number[]) => ids.map(id => s.players[id].name).join(' and ');
 
 /** What a player may know: far away enemy ships and enemy planet details are removed. */
 export function viewFor(full: GameState, me: number): GameState {
@@ -351,15 +398,16 @@ export function viewFor(full: GameState, me: number): GameState {
   const eyes = [...full.planets.filter(p => p.owner !== null && allied(full, me, p.owner)), ...full.ships.filter(x => allied(full, me, x.owner))];
   const sees = (o: { x: number; y: number }) => eyes.some(e => dist(e, o) <= VISION);
   s.ships = s.ships.filter(x => allied(full, me, x.owner) || sees(x));
-  for (const x of s.ships) if (!allied(full, me, x.owner)) Object.assign(x, { dest: null, land: false, fuel: 0, minerals: 0, colonists: 0 });
+  for (const x of s.ships) if (!allied(full, me, x.owner)) Object.assign(x, { dest: null, land: false, fuel: 0, metals: noMetal(), colonists: 0 });
   for (const p of s.planets) if (p.owner !== null && !allied(full, me, p.owner)) {
-    p.minerals = 0; p.fuel = 0; p.building = null;
+    p.metals = noMetal(); p.fuel = 0; p.building = null;
     if (!sees(p)) { p.colonists = -1; p.defense = -1; p.mines = -1; p.shipyard = false; } // -1 means unknown.
   }
   for (const p of s.players) if (p.id !== me) p.credits = -1;
   s.news = s.news.filter((n: News) => !n.to || n.to.includes(me));
   s.quests = s.quests.filter(q => q.player === me);
   s.pledges = s.pledges.map((l, i) => i === me ? l : l.filter(x => x === me || allied(full, i, x)));
+  s.gifts = s.gifts.filter(g => g.owner === me);
   s.seed = 0;
   return s;
 }

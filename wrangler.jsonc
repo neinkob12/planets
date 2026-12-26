@@ -1,0 +1,14 @@
+{
+  "name": "uncles-of-the-galaxy",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  // The whole website is one file, so the Worker carries it along.
+  "rules": [{ "type": "Text", "globs": ["**/*.html"] }],
+  "durable_objects": { "bindings": [{ "name": "GALAXY", "class_name": "Galaxy" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Galaxy"] }],
+  // Emails start working once the secret RESEND_API_KEY and the variable MAIL_FROM are set.
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": { "MAIL_FROM": "", "SITE_URL": "" },
+  "observability": { "enabled": true }
+}
