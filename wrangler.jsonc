@@ -3,13 +3,12 @@
   "main": "worker/index.ts",
   "compatibility_date": "2026-11-01",
   // The whole website is one file, so the Worker carries it along.
-  "rules": [{ "type": "Text", "globs": ["**/*.html"] }],
+  "rules": [{ "type": "Text", "globs": ["**/*.html"] }, { "type": "Data", "globs": ["**/*.png"] }],
   "durable_objects": { "bindings": [{ "name": "GALAXY", "class_name": "Galaxy" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Galaxy"] }],
-  // Emails start working once the secret RESEND_API_KEY and the variable MAIL_FROM are set.
   "routes": [{ "pattern": "bewareofbabsi.de", "custom_domain": true }, { "pattern": "www.bewareofbabsi.de", "custom_domain": true }],
   "workers_dev": true,
   "preview_urls": false,
-  "vars": { "MAIL_FROM": "", "SITE_URL": "https://bewareofbabsi.de" },
+  "vars": { "MAIL_FROM": "Beware of Babsi <babsi@bewareofbabsi.de>", "SITE_URL": "https://bewareofbabsi.de" },
   "observability": { "enabled": true }
 }

@@ -1,3 +1,4 @@
+import icon from './icons/icon.png';
 import page from '../dist-site/index.html';
 import type { Galaxy } from './galaxy.ts';
 export { Galaxy } from './galaxy.ts';
@@ -13,6 +14,7 @@ export default {
     // One address only, so nobody has to log in twice.
     if (url.hostname.startsWith('www.')) return Response.redirect(url.href.replace('//www.', '//'), 301);
     if (!url.pathname.startsWith('/api/')) {
+      if (['/icon.png', '/favicon.ico', '/apple-touch-icon.png'].includes(url.pathname)) return new Response(icon, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' } });
       if (url.pathname !== '/') return Response.redirect(url.origin, 302);
       return new Response(page, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY', 'x-content-type-options': 'nosniff' } });
     }
