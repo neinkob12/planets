@@ -435,6 +435,9 @@ export const DE: Record<string, string> = {
   'Put it away': 'Weglegen',
   'Small ads': 'Kleinanzeigen',
   'That was all I decided to print today. Cheers!': 'Mehr wollte ich heute nicht drucken. Prost!',
+  'Tips and fleet': 'Tipps und Flotte',
+  'Bigger': 'Größer',
+  'Smaller': 'Kleiner',
   // Tutorial
   'Ahoi! I am Captain Flo. I will teach you to run an empire, and I will only steal a little. The goal: own enough planets and hold them for 3 turns.': 'Ahoi! Ich bin Captain Flo. Ich zeige dir, wie man ein Reich regiert, und klaue dabei nur ein bisschen. Das Ziel: genug Planeten besitzen und 3 Züge lang halten.',
   'This is the star map. The blue area is what you can see. Drag to move, scroll or pinch to zoom. The planet with your color is home. Tap it.': 'Das ist die Sternenkarte. Die blaue Fläche ist deine Sichtweite. Ziehen verschiebt die Karte, Scrollen oder zwei Finger vergrößern sie. Der Planet in deiner Farbe ist dein Zuhause. Tipp ihn an.',

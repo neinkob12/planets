@@ -72,11 +72,11 @@ function startScreen() {
   $('#app').innerHTML = `<main class="start"><canvas id="sky" aria-hidden="true"></canvas><div class="box">
   <div class="half">${langSwitch()}<h1>${GAME}</h1>
   <div class="trio">${(Object.keys(CAST) as CastId[]).map(u => `<figure>${portrait(u)}<figcaption>${esc(tr(CAST[u].name))}</figcaption></figure>`).join('')}</div></div><div class="half">
-  ${ONLINE ? '<form><button type="button" class="hot" data-a="online">' + T`Play online with family` + '</button></form>' : ''}
-  <form id="new">${ONLINE ? `<h3>${T`Practice alone`}</h3>` : ''}<label>${T`Your name`}<input id="pname" maxlength="20" value="Commander" required></label>
+  <form>${ONLINE ? `<button type="button" class="hot" data-a="online">${T`Play online with family`}</button>` : ''}${load() ? `<button type="button" data-a="resume">${T`Continue saved game`}</button>` : ''}<button type="button" data-a="learn">${T`Tutorial (5 minutes)`}</button></form>
+  <details class="alone" ${ONLINE && small() ? '' : 'open'}><summary>${T`Practice alone`}</summary><form id="new"><label>${T`Your name`}<input id="pname" maxlength="20" value="Commander" required></label>
   <label>${T`Game`}<select id="mode"><option value="1">${T`You against 1 computer`}</option><option value="3" selected>${T`You against 3 computers`}</option><option value="5">${T`You against 5 computers`}</option><option value="t3">${T`Teams of two, 4 players`}</option><option value="t5">${T`Teams of two, 6 players`}</option></select></label>
-  <button class="hot">${T`Start game`}</button><button type="button" data-a="learn">${T`Tutorial (5 minutes)`}</button>${load() ? `<button type="button" data-a="resume">${T`Continue saved game`}</button>` : ''}</form></div></div></main>`;
-  paintTitle($<HTMLCanvasElement>('#sky'));
+  <button class="hot">${T`Start game`}</button></form></details></div></div></main>`;
+  const sky = $<HTMLCanvasElement>('#sky'); paintTitle(sky); fit.disconnect(); fit.observe(sky);
   $('#new').addEventListener('submit', e => {
     e.preventDefault();
     const mode = $<HTMLSelectElement>('#mode').value, teams = mode[0] === 't';
@@ -95,20 +95,54 @@ function begin(s: Saved) {
   const home = view.planets.find(p => p.owner === ME);
   sel = null; aiming = [];
   $('#app').innerHTML = `<main class="game"><header></header><div id="coach"></div><div class="mapbox"><svg id="map" role="img" aria-label="${T`Star map`}"></svg><div id="banner"></div>
-  <div class="zoom"><button data-a="zoom:1.35" aria-label="${T`Zoom in`}">+</button><button data-a="zoom:0.74" aria-label="${T`Zoom out`}">−</button><button data-a="fit" aria-label="${T`Show whole map`}">⤢</button></div><div id="boss"></div></div><aside></aside></main>`;
-  mapInput();
+  <div class="zoom"><button data-a="zoom:1.35" aria-label="${T`Zoom in`}">+</button><button data-a="zoom:0.74" aria-label="${T`Zoom out`}">−</button><button data-a="fit" aria-label="${T`Show whole map`}">⤢</button></div><div id="boss"></div></div><aside><div class="grip"></div><div class="side"></div></aside></main>`;
+  coachSmall = false; focusKey = ''; setSheet(0); gripInput(); mapInput(); fit.disconnect(); fit.observe($('.mapbox'));
   const box = $('.mapbox').getBoundingClientRect();
   cam = { x: home?.x ?? 600, y: home?.y ?? 400, z: Math.min(box.width, box.height) / 420 };
   render();
 }
 
+/* ---------- phone layout ---------- */
+/** Phones and small tablets: the side panel becomes a sheet that slides up from the bottom. The same rule stands in style.css. */
+const phone = matchMedia('(max-width:820px),(max-height:500px)');
+function small() { return phone.matches; }
+let sheet: 0 | 1 | 2 = 0;           // Closed, half, full.
+let coachSmall = false, focusKey = '';
+function setSheet(n: number) { sheet = Math.max(0, Math.min(2, n)) as 0 | 1 | 2; const g = document.querySelector<HTMLElement>('.game'); if (g) { g.dataset.sheet = String(sheet); grip(); } }
+function grip() {
+  const x = sel?.kind === 'ship' ? shipById(view, sel.id) : undefined, p = sel?.kind === 'planet' ? planetById(view, sel.id) : undefined;
+  const title = x ? tr(x.name) : p ? p.uncle ? tr(UNCLES[p.uncle].name) : p.name : view.turn <= FREE_TIPS && !net?.ready ? T`Tips and fleet` : T`Your fleet`;
+  $('.grip').innerHTML = `${x || p ? `<button data-a="back" aria-label="${T`Your fleet`}">‹</button>` : ''}<button class="name" data-a="sheet" aria-expanded="${sheet > 0}"><i></i>${esc(title)}</button>${sheet < 2 ? `<button data-a="sheet:1" aria-label="${T`Bigger`}">▲</button>` : ''}${sheet > 0 ? `<button data-a="sheet:-1" aria-label="${T`Smaller`}">▼</button>` : ''}`;
+}
+/** Swipe the handle up or down. */
+function gripInput() {
+  let from: number | null = null;
+  const g = $('.grip');
+  g.addEventListener('pointerdown', e => { from = e.clientY; });
+  g.addEventListener('pointermove', e => {
+    if (from === null || Math.abs(e.clientY - from) < 28) return;
+    const up = e.clientY < from; from = null; swiped = Date.now(); setSheet(sheet + (up ? 1 : -1)); keepInView();
+  });
+  for (const t of ['pointerup', 'pointercancel']) g.addEventListener(t, () => { from = null; });
+}
+let swiped = 0;
+/** The map gets smaller when the sheet opens. What I picked has to stay on it. */
+function keepInView() {
+  const o = !small() || !sel ? undefined : sel.kind === 'ship' ? shipById(view, sel.id) : planetById(view, sel.id); if (!o) return;
+  const m = $('#map'), w = m.clientWidth / 2, h = m.clientHeight / 2; if (h < 30) return;
+  const pan = (at: number, c: number, room: number) => { const d = (at - c) * cam.z; return Math.abs(d) > room ? c + (d - Math.sign(d) * room) / cam.z : c; };
+  cam.x = pan(o.x, cam.x, Math.max(0, w - 70)); cam.y = pan(o.y, cam.y, Math.max(0, h - 50)); drawCam();
+}
+/** Redraws when the space really has changed, which phones report late. */
+const fit = new ResizeObserver(() => { const sky = document.querySelector<HTMLCanvasElement>('#sky'); if (sky) paintTitle(sky); else if (base && document.querySelector('#map')) drawCam(); });
+
 /* ---------- drawing ---------- */
 function header() {
   const me = view.players[ME];
-  $('header').innerHTML = `<div class="stat"><b>${view.turn} / ${TURN_LIMIT}</b><span>${T`Turn`}</span></div>
+  $('header').innerHTML = `<div class="stats"><div class="stat"><b>${view.turn} / ${TURN_LIMIT}</b><span>${T`Turn`}</span></div>
   <div class="stat"><b>${me.credits}</b><span>${T`Credits (+${taxes(view, ME)})`}</span></div>
-  <div class="stat"><b>${sideOf(view, ME).reduce((n, id) => n + view.scores[id], 0)} / ${winTarget(view, sideOf(view, ME).length)}</b><span>${view.teams ? T`Team planets` : T`Planets to win`}</span></div>
-  <div class="go">${view.turn <= FREE_TIPS ? `<button data-a="ideas" ${sel || aiming.length ? '' : 'disabled'}>${T`What now?`}</button>` : `<button data-a="bigp" ${view.winners || !view.players[ME].alive ? 'disabled' : ''}>Big P</button>`}<button data-a="players">${T`Rivals`}</button><button data-a="menu">${T`Menu`}</button><button data-a="undo" ${orders.length ? '' : 'disabled'}>${T`Undo`}</button>${net ? `<button data-a="chat">Chat${unread() ? ` (${unread()})` : ''}</button>` : ''}<button class="hot" data-a="end" ${view.winners || !view.players[ME].alive ? 'disabled' : ''}>${net?.ready ? T`Not ready yet` : T`End turn`}</button></div>${netLine()}`;
+  <div class="stat"><b>${sideOf(view, ME).reduce((n, id) => n + view.scores[id], 0)} / ${winTarget(view, sideOf(view, ME).length)}</b><span>${view.teams ? T`Team planets` : T`Planets to win`}</span></div></div>
+  <div class="go">${view.turn <= FREE_TIPS ? `<button data-a="ideas">${T`What now?`}</button>` : `<button data-a="bigp" ${view.winners || !view.players[ME].alive ? 'disabled' : ''}>Big P</button>`}<button data-a="players">${T`Rivals`}</button><button data-a="menu">${T`Menu`}</button><button data-a="undo" ${orders.length ? '' : 'disabled'}>${T`Undo`}</button>${net ? `<button data-a="chat">Chat${unread() ? ` (${unread()})` : ''}</button>` : ''}<button class="hot" data-a="end" ${view.winners || !view.players[ME].alive ? 'disabled' : ''}>${net?.ready ? T`Not ready yet` : T`End turn`}</button></div>${netLine()}`;
   const b = view.boss;
   $('#boss').innerHTML = b ? `<button data-a="babsi" aria-label="${T`Dr. Babsi is here`}">${portrait('babsi')}<i style="width:${Math.max(3, b.hp / b.max * 100)}%"></i></button>` : '';
 }
@@ -118,15 +152,19 @@ function render() {
   const step = lesson === null ? null : STEPS[lesson];
   hint = step?.planet?.(ctx) ?? null;
   const goal = hint;
-  $('#coach').innerHTML = step ? `<div class="coach">${portrait('florian')}<div><p>${tr(step.text)}</p><div class="row">${step.done ? '' : `<button class="hot" data-a="learned">${lesson === STEPS.length - 1 ? T`Finish` : T`Next`}</button>`}<span class="soft">${T`Step ${lesson! + 1} of ${STEPS.length}`}</span>${lesson === STEPS.length - 1 ? '' : `<button class="plain" data-a="quit">${T`Skip tutorial`}</button>`}</div></div></div>` : '';
+  const count = `<span class="soft">${T`Step ${lesson! + 1} of ${STEPS.length}`}</span>`, last = lesson === STEPS.length - 1;
+  $('#coach').innerHTML = !step ? '' : coachSmall && small() ? `<button class="coach min" data-a="coach"><span>Captain Flo</span>${count}<span aria-hidden="true">▼</span></button>`
+    : `<div class="coach">${portrait('florian')}<div><p>${tr(step.text)}</p><div class="row">${step.done ? '' : `<button class="hot" data-a="learned">${last ? T`Finish` : T`Next`}</button>`}${count}${last ? '' : `<button class="plain" data-a="quit">${T`Skip tutorial`}</button>`}<button class="fold" data-a="coach" aria-label="${T`Smaller`}">▲</button></div></div></div>`;
   header();
-  $('aside').innerHTML = panel();
+  $('.side').innerHTML = panel(); grip();
   const first = aiming.length ? shipById(view, aiming[0]) : null;
   $('#banner').innerHTML = first ? `<div class="banner"><span>${aiming.length > 1 ? T`Tap a planet to send ${aiming.length} ships.` : T`Tap a planet to send ${esc(tr(first.name))}.`}</span><button data-a="cancel">${T`Cancel`}</button></div>` : '';
+  const target = step?.at?.(ctx), el = target ? document.querySelector<HTMLElement>(target) : null, key = `${lesson}:${goal}:${target}`;
+  // The guide opens or closes the sheet once for every new thing to tap.
+  if (step && key !== focusKey) { focusKey = key; if (goal !== null) setSheet(0); else if (el?.closest('aside')) setSheet(Math.max(1, sheet)); }
+  if (el) { el.classList.add('blink'); if (el.closest('aside')) blinkEl = el; }
   if (goal !== null) showPlanet(planetById(view, goal)!);
   drawCam(); paint();
-  const target = step?.at?.(ctx), el = target ? document.querySelector<HTMLElement>(target) : null;
-  if (el) { el.classList.add('blink'); if (el.closest('aside')) blinkEl = el; }
 }
 let hint: number | null = null, blinkEl: HTMLElement | null = null;
 function paint() { $('#map').innerHTML = drawMap(view, ME, sel, aiming.map(id => shipById(view, id)!).filter(Boolean), hint); }
@@ -400,7 +438,7 @@ async function sync() {
     if (info.view) {
       const before = visits();
       clearTimeout(sendTimer); sendTimer = 0;
-      base = info.view; orders = info.orders!; n.ready = info.seats[ME].ready; aiming = []; sel = null; rebuild();
+      base = info.view; orders = info.orders!; n.ready = info.seats[ME].ready; aiming = []; sel = null; setSheet(0); rebuild();
       remember('turn' + n.id, info.game.turn); render(); report(before);
     } else if (changed || info.game.deadline - info.now < 3_600_000) header();
     if (info.chat.length && $('#chatlog')) show(chatHtml());
@@ -438,7 +476,7 @@ function endTurn() {
   if (net) { aiming = []; send(!net.ready); render(); return; }
   const before = visits(), full = base!;
   base = resolveTurn(full, full.players.map(p => p.id === ME ? orders : p.alive ? botOrders(viewFor(full, p.id), p.id) : []));
-  orders = []; aiming = []; sel = null; rebuild(); save();
+  orders = []; aiming = []; sel = null; setSheet(0); rebuild(); save();
   render(); report(before);
 }
 /** Newspaper, uncle visits and the final result. */
@@ -472,9 +510,12 @@ function act(a: string) {
     case 'online': queue = []; if (dlg.open) dlg.close(); base = null; net = null; clearTimeout(pollTimer); void online(openOnline); return;
     case 'chat': popup(chatHtml()); header(); return;
     case 'learn': return start(1, false, TUTORIAL_SEED, 0);
-    case 'learned': lesson = lesson === STEPS.length - 1 ? null : lesson! + 1; if (lesson === null) remember('learned', 1); if (!net) save(); break;
+    case 'learned': coachSmall = false; lesson = lesson === STEPS.length - 1 ? null : lesson! + 1; if (lesson === null) remember('learned', 1); if (!net) save(); break;
     case 'quit': lesson = null; remember('learned', 1); if (!net) save(); break;
-    case 'ideas': sel = null; aiming = []; if (dlg.open) next(); break;
+    case 'sheet': if (Date.now() - swiped < 400) return; setSheet(x ? sheet + id : sheet ? 0 : 1); keepInView(); return;
+    case 'back': sel = null; setSheet(Math.max(1, sheet)); break;
+    case 'coach': coachSmall = !coachSmall; break;
+    case 'ideas': setSheet(1); sel = null; aiming = []; if (dlg.open) next(); break;
     case 'restart': queue = []; dlg.close(); return startScreen();
     case 'next': return next();
     case 'leaf': return; // The whole paper reacts to a click.
@@ -485,7 +526,7 @@ function act(a: string) {
       const rival = y === '' ? undefined : Number(y);
       if (!give({ t: 'seer', pay: x as 'credits' | 'metal', rival })) break;
       if (rival !== undefined) { void look(rival); break; }
-      sel = null; aiming = []; show(uncleSays('bigp', BIGP.tips)); break;
+      sel = null; aiming = []; setSheet(1); show(uncleSays('bigp', BIGP.tips)); break;
     }
     case 'vision': void look(id); return;
     case 'dinner': if (give({ t: 'dinner' })) show(babsiHtml(BABSI.dinner)); break;
@@ -501,19 +542,19 @@ function act(a: string) {
     }
     case 'end': return endTurn();
     case 'undo': if (orders.at(-1)?.t === 'seer') { toast(T`Big P does not give refunds.`); return; } orders.pop(); aiming = []; rebuild(); save(); if (sel?.kind === 'ship' && !shipById(view, sel.id)) sel = null; break;
-    case 'cancel': aiming = []; break;
+    case 'cancel': aiming = []; if (sel) setSheet(1); break;
     case 'zoom': cam.z = clampZ(cam.z * id); return drawCam();
     case 'fit': { const m = $('#map'); cam = { x: view.width / 2, y: view.height / 2, z: Math.min(m.clientWidth / (view.width + 60), m.clientHeight / (view.height + 60)) }; return drawCam(); }
-    case 'planet': sel = { kind: 'planet', id }; aiming = []; showPlanet(planetById(view, id)!); break;
+    case 'planet': setSheet(1); sel = { kind: 'planet', id }; aiming = []; showPlanet(planetById(view, id)!); break;
     case 'settle': {
       const x2 = shipById(view, id), goal = x2 && settleGoal(x2); if (!goal) break;
       if (give({ t: 'transfer', ship: id, metals: {}, colonists: goal.load }) && give({ t: 'move', ship: id, dest: goal.to.id, land: true })) toast(T`${tr(x2.name)} is on its way to ${goal.to.name}.`);
-      sel = null; break;
+      sel = null; setSheet(0); break;
     }
     case 'hire': if (give({ t: 'hire', who: x as HelperId })) { toast(`${helperName(x as HelperId)}: ${tr(HELPERS[x as HelperId].line)}`); if (dlg.open) show(visitHtml(HELPERS[x as HelperId].uncle)); } break;
-    case 'ship': sel = { kind: 'ship', id }; aiming = []; break;
-    case 'aim': aiming = [id]; break;
-    case 'fleet': aiming = view.ships.filter(s => s.at === id && s.owner === ME && SHIPS[s.type].attack > 0 && s.type !== 'scout').map(s => s.id); break;
+    case 'ship': setSheet(Math.max(1, sheet)); sel = { kind: 'ship', id }; aiming = []; break;
+    case 'aim': setSheet(0); aiming = [id]; break;
+    case 'fleet': setSheet(0); aiming = view.ships.filter(s => s.at === id && s.owner === ME && SHIPS[s.type].attack > 0 && s.type !== 'scout').map(s => s.id); break;
     case 'stop': give({ t: 'move', ship: id, dest: null }); break;
     case 'land': { const s = shipById(view, id)!; give({ t: 'move', ship: id, dest: s.dest, land: !s.land }); break; }
     case 'landhere': give({ t: 'move', ship: id, dest: shipById(view, id)!.at, land: true }); break;
@@ -523,11 +564,10 @@ function act(a: string) {
     case 'part': design = { ...design!, [y]: z }; show(designHtml(id)); return;
     case 'yard': if (give({ t: 'ship', planet: id, ...design! })) next(); break;
   }
-  if (base) { const side = $('aside').scrollTop; render(); $('aside').scrollTop = ['ship', 'aim', 'ideas', 'planet', 'settle'].includes(cmd) ? 0 : side; blinkEl?.scrollIntoView({ block: 'nearest' }); blinkEl = null; }
+  if (base) { const side = $('.side').scrollTop; render(); if (['ship', 'planet', 'aim', 'cancel'].includes(cmd)) keepInView(); $('.side').scrollTop = ['ship', 'aim', 'ideas', 'planet', 'settle'].includes(cmd) ? 0 : side; blinkEl?.scrollIntoView({ block: 'nearest' }); blinkEl = null; }
 }
 document.addEventListener('click', e => { const b = (e.target as Element).closest<HTMLElement>('[data-a]'); if (b && !(b as HTMLButtonElement).disabled) act(b.dataset.a!); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && aiming.length && !dlg.open) act('cancel'); });
-addEventListener('resize', () => { const sky = document.querySelector<HTMLCanvasElement>('#sky'); if (sky) paintTitle(sky); else if (base && document.querySelector('#map')) drawCam(); });
 
 const clampZ = (z: number) => Math.max(0.25, Math.min(4, z));
 /** Drag to pan, wheel or pinch to zoom, tap to select. */
@@ -544,10 +584,13 @@ function mapInput() {
     else { moved += dist(old, now); cam.x -= (now.x - old.x) / cam.z; cam.y -= (now.y - old.y) / cam.z; drawCam(); }
     touch.set(e.pointerId, now);
   });
-  m.addEventListener('pointerup', e => { const tap = touch.has(e.pointerId) && touch.size === 1 && moved < 8 && !pinched; touch.delete(e.pointerId); if (tap) tapMap(world(e.clientX, e.clientY)); });
+  m.addEventListener('pointerup', e => { const tap = touch.has(e.pointerId) && touch.size === 1 && moved < 8 && !pinched; touch.delete(e.pointerId); if (tap) { tapped = { x: e.clientX, y: e.clientY, at: Date.now() }; tapMap(world(e.clientX, e.clientY)); } });
   m.addEventListener('pointercancel', e => touch.delete(e.pointerId));
   m.addEventListener('wheel', e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); }, { passive: false });
 }
+/** The browser sends a click after every tap. The sheet has opened under the finger by then and must not take it. */
+let tapped = { x: 0, y: 0, at: 0 };
+document.addEventListener('click', e => { if (Date.now() - tapped.at < 700 && Math.hypot(e.clientX - tapped.x, e.clientY - tapped.y) < 4) { tapped.at = 0; e.stopPropagation(); e.preventDefault(); } }, true);
 function tapMap(at: { x: number; y: number }) {
   const b = view.boss;
   if (b && !aiming.length && Math.hypot(b.x - at.x, b.y - 46 - at.y) < 24) return act('babsi');
@@ -555,7 +598,7 @@ function tapMap(at: { x: number; y: number }) {
   const p = near(view.planets), x = near(view.ships.filter(s => s.at === null));
   if (aiming.length) { if (p) sendTo(p); return; }
   sel = x && (!p || dist(x, at) < dist(p, at)) ? { kind: 'ship', id: x.id } : p ? { kind: 'planet', id: p.id } : null;
-  render(); $('aside').scrollTop = 0; blinkEl?.scrollIntoView({ block: 'nearest' }); blinkEl = null;
+  setSheet(sel ? Math.max(1, sheet) : 0); render(); keepInView(); $('.side').scrollTop = 0; blinkEl?.scrollIntoView({ block: 'nearest' }); blinkEl = null;
 }
 document.addEventListener('click', e => {
   const l = (e.target as Element).closest<HTMLElement>('[data-lang]')?.dataset.lang as Lang | undefined; if (!l || l === lang) return;

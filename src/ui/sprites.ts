@@ -35,10 +35,12 @@ export const shipSprite = (color: string) => sprite('s' + color, 9, 8, g => SHIP
 
 /** Title picture: a ringed gas giant and a small moon, in chunky pixels. */
 export function paintTitle(c: HTMLCanvasElement) {
-  const W = c.width = Math.max(120, Math.round(c.clientWidth / 3)), H = c.height = Math.max(80, Math.round(c.clientHeight / 3)), g = c.getContext('2d')!;
+  if (!c.clientWidth || !c.clientHeight) return;
+  const tall = c.clientHeight > c.clientWidth, dot = tall ? 2 : 3, W = c.width = Math.round(c.clientWidth / dot), H = c.height = Math.round(c.clientHeight / dot), g = c.getContext('2d')!;
   g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
   for (let i = 0; i < W * H / 170; i++) { const v = noise(i, 4, 2); g.fillStyle = v > .8 ? '#ffffff' : v > .4 ? '#8a90a0' : '#454a58'; g.fillRect(Math.floor(noise(i, 1, 1) * W), Math.floor(noise(i, 2, 1) * H), 1, 1); }
-  const size = Math.round(Math.min(H * .85, W * (W > H ? .5 : .62))), px = Math.round(W * .97 - size), py = Math.round(H * .5 - size * .45), cx = px + size / 2, cy = py + size / 2;
+  // Upright screens show the whole planet below the menu, wide ones fill the right side.
+  const size = Math.round(tall ? Math.min(W * .52, H * .3) : Math.min(H * .85, W * .5)), px = Math.round(tall ? (W - size) / 2 : W * .97 - size), py = Math.round(tall ? H * .78 - size / 2 : H * .5 - size * .45), cx = px + size / 2, cy = py + size / 2;
   const ring = (front: boolean) => {
     for (let y = -size; y < size; y++) for (let x = -size; x < size; x++) {
       const u = x * .94 + y * .34, v = (-x * .34 + y * .94) * 4.2, r = Math.hypot(u, v) / size;
@@ -48,5 +50,5 @@ export function paintTitle(c: HTMLCanvasElement) {
     }
   };
   ring(false); paintPlanet(g, px, py, size, '#c87838', 3); ring(true);
-  paintPlanet(g, Math.round(W * .56), Math.round(H * .1), Math.round(size * .14), '#8a94a0', 5);
+  paintPlanet(g, Math.round(W * (tall ? .82 : .56)), Math.round(H * (tall ? .6 : .1)), Math.round(size * .14), '#8a94a0', 5);
 }
