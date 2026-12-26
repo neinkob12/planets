@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest';
+import { UNCLES } from '../src/content/uncles.ts';
+import { botOrders } from '../src/engine/ai.ts';
+import { SHIPS, TURN_LIMIT, VISION } from '../src/engine/data.ts';
+import { allied, applyOrder, clone, dist, fuelNeeded, newGame, resolveTurn, viewFor } from '../src/engine/engine.ts';
+import type { GameState, Order, UncleId } from '../src/engine/types.ts';
+
+const game = (n = 2, seed = 7) => newGame({ seed, players: Array.from({ length: n }, (_, i) => ({ name: `P${i}`, isBot: true })) });
+const home = (s: GameState, id: number) => s.planets.find(p => p.owner === id && p.shipyard)!;
+const ship = (s: GameState, id: number, type = 'freighter') => s.ships.find(x => x.owner === id && x.type === type)!;
+/** Puts a ship in orbit without flying there. */
+const park = (x: GameState['ships'][number], p: GameState['planets'][number]) => Object.assign(x, { x: p.x, y: p.y, at: p.id, dest: null });
+const ok = (s: GameState, me: number, o: Order) => expect(applyOrder(s, me, o)).toBeNull();
+const nearestFree = (s: GameState, from: { x: number; y: number }) =>
+  s.planets.filter(p => p.owner === null && !p.uncle).sort((a, b) => dist(from, a) - dist(from, b))[0];
+
+describe('rules', () => {
+  it('resolves turns deterministically without touching the input', () => {
+    const s = game(3), before = clone(s), orders = s.players.map(p => botOrders(viewFor(s, p.id), p.id));
+    const a = resolveTurn(s, orders);
+    expect(s).toEqual(before);
+    expect(resolveTurn(s, orders)).toEqual(a);
+    expect(a.turn).toBe(2);
+  });
+
+  it('colonizes a free planet', () => {
+    const s = game(), x = ship(s, 0), target = nearestFree(s, x);
+    const next = resolveTurn(s, [[{ t: 'transfer', ship: x.id, minerals: 0, colonists: 100 }, { t: 'move', ship: x.id, dest: target.id, land: true }], []]);
+    expect(next.planets.find(p => p.id === target.id)).toMatchObject({ owner: 0, colonists: 105 });
+    expect(next.ships.find(y => y.id === x.id)!.colonists).toBe(0);
+  });
+
+  it('conquers with enough troops and is beaten back without', () => {
+    for (const [colonists, owner] of [[200, 0], [40, 1]]) {
+      const s = game(), x = ship(s, 0), p = nearestFree(s, x);
+      Object.assign(p, { owner: 1, colonists: 100, defense: 0 });
+      park(x, p); x.colonists = colonists;
+      const next = resolveTurn(s, [[{ t: 'move', ship: x.id, dest: p.id, land: true }], []]);
+      expect(next.planets.find(q => q.id === p.id)!.owner).toBe(owner);
+    }
+  });
+
+  it('refuses trips without enough fuel', () => {
+    const s = game(), x = ship(s, 0), to = home(s, 1);
+    x.fuel = fuelNeeded(x, to) - 1;
+    expect(applyOrder(s, 0, { t: 'move', ship: x.id, dest: to.id })).toMatch(/fuel/);
+    expect(x.dest).toBeNull();
+    x.fuel++;
+    ok(s, 0, { t: 'move', ship: x.id, dest: to.id });
+  });
+
+  it('never creates resources through transfers', () => {
+    const s = game(), x = ship(s, 0), p = home(s, 0), before = clone(s);
+    const bad: [number, number][] = [[-1, 0], [0, -1], [0.5, 0], [0, 1.5], [NaN, 0], [Infinity, 0], [p.minerals + 1, 0],
+      [0, p.colonists], [0, SHIPS.freighter.cargo + 1], [-50, 60]];
+    for (const [minerals, colonists] of bad) expect(applyOrder(s, 0, { t: 'transfer', ship: x.id, minerals, colonists })).not.toBeNull();
+    expect(s).toEqual(before);
+    ok(s, 0, { t: 'transfer', ship: x.id, minerals: 50, colonists: 60 });
+    ok(s, 0, { t: 'transfer', ship: x.id, minerals: -50, colonists: -60 });
+    expect(s).toEqual(before);
+  });
+
+  it("rejects orders for other players' ships and planets", () => {
+    const s = game(), x = ship(s, 1), p = home(s, 1), before = clone(s);
+    const orders: Order[] = [{ t: 'move', ship: x.id, dest: home(s, 0).id }, { t: 'transfer', ship: x.id, minerals: 1, colonists: 0 },
+      { t: 'build', planet: p.id, kind: 'mine' }, { t: 'ship', planet: p.id, ship: 'scout' }];
+    for (const o of orders) expect(applyOrder(s, 0, o)).toMatch(/^Not your/);
+    expect(s).toEqual(before);
+  });
+
+  it('needs both sides for an alliance, and allies do not fight', () => {
+    const s = game(3);
+    ok(s, 0, { t: 'pledge', to: 1, on: true });
+    expect(allied(s, 0, 1)).toBe(false);
+    expect(viewFor(s, 1).pledges[0]).toEqual([1]);
+    expect(viewFor(s, 2).pledges[0]).toEqual([]);
+    park(ship(s, 0), home(s, 1));
+    const enemies = resolveTurn(s, []);
+    expect(enemies.news.some(n => n.kind === 'battle')).toBe(true);
+    ok(s, 1, { t: 'pledge', to: 0, on: true });
+    expect(allied(s, 0, 1)).toBe(true);
+    expect(resolveTurn(s, []).news.some(n => n.kind === 'battle')).toBe(false);
+  });
+
+  it('hides far away enemies and enemy credits', () => {
+    const s = game(), far = home(s, 1), v = viewFor(s, 0);
+    expect(dist(home(s, 0), far)).toBeGreaterThan(VISION);
+    expect(v.ships.every(x => x.owner === 0)).toBe(true);
+    expect(v.players.map(p => p.credits)).toEqual([400, -1]);
+    expect(v.planets.find(p => p.id === far.id)).toMatchObject({ colonists: -1, defense: -1, mines: -1 });
+    park(ship(s, 1), home(s, 0));
+    expect(viewFor(s, 0).ships.filter(x => x.owner === 1)).toHaveLength(1);
+  });
+
+  it('accepts and delivers every uncle quest', () => {
+    for (const id of Object.keys(UNCLES) as UncleId[]) UNCLES[id].quests.forEach((q, quest) => {
+      const s = game(), x = ship(s, 0), accept: Order = { t: 'acceptQuest', uncle: id, quest };
+      expect(applyOrder(s, 0, accept)).toMatch(/ship at his planet/);
+      park(x, s.planets.find(p => p.uncle === id)!);
+      s.players[0].credits = 0;
+      ok(s, 0, accept);
+      expect(applyOrder(s, 0, { t: 'deliverQuest', uncle: id })).not.toBeNull();
+      expect(q.need.resource === 'credits' || q.need.amount <= SHIPS.freighter.cargo * 3).toBe(true);
+      if (q.need.resource === 'credits') s.players[0].credits = q.need.amount; else x.minerals = q.need.amount;
+      const ships = s.ships.length;
+      ok(s, 0, { t: 'deliverQuest', uncle: id });
+      expect(s.players[0].credits).toBe(q.reward.credits ?? 0);
+      expect(x.minerals).toBe(0);
+      expect(s.ships.length).toBe(ships + (q.reward.ship ? 1 : 0));
+      expect(applyOrder(s, 0, accept)).toBe('Already done');
+    });
+  });
+});
+
+describe('bots', () => {
+  it('accept an alliance offer but never make one', () => {
+    const s = game(3);
+    expect(botOrders(viewFor(s, 1), 1).some(o => o.t === 'pledge')).toBe(false);
+    ok(s, 0, { t: 'pledge', to: 1, on: true });
+    expect(botOrders(viewFor(s, 1), 1)).toContainEqual({ t: 'pledge', to: 0, on: true });
+  });
+
+  for (const n of [2, 4, 6]) it(`finish games with ${n} players using only legal orders`, () => {
+    for (let seed = 1; seed <= 5; seed++) {
+      let s = game(n, seed);
+      while (!s.winners) {
+        expect(s.turn).toBeLessThanOrEqual(TURN_LIMIT);
+        const orders = s.players.map(p => botOrders(viewFor(s, p.id), p.id)), real = clone(s);
+        orders.forEach((list, id) => list.forEach(o => ok(real, id, o)));
+        s = resolveTurn(s, orders);
+      }
+      expect(s.winners.length).toBeGreaterThan(0);
+    }
+  }, 60000);
+});
+
+it('a tiny colony still accepts unloaded minerals', () => {
+  const s = newGame({ seed: 5, players: [{ name: 'A', isBot: false }, { name: 'B', isBot: true }] });
+  const home = s.planets.find(p => p.owner === 0)!, ship = s.ships.find(x => x.owner === 0 && x.type === 'freighter')!;
+  home.colonists = 5; ship.minerals = 20;
+  expect(applyOrder(s, 0, { t: 'transfer', ship: ship.id, minerals: -20, colonists: 0 })).toBeNull();
+  expect(applyOrder(s, 0, { t: 'transfer', ship: ship.id, minerals: 0, colonists: 1 })).not.toBeNull();
+});

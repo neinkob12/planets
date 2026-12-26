@@ -1,0 +1,181 @@
+// Bot player. Pure and deterministic: it reads only its own view and returns a list of orders.
+// It keeps no memory, so every ship's job is worked out again each turn from where the ship is.
+import { MAX_COLONISTS, SHIPS } from './data.ts';
+import { allied, applyOrder, clone, dist, fuelNeeded, planetById, planetCount } from './engine.ts';
+import type { GameState, Order, Planet, Ship, ShipType } from './types.ts';
+
+/** Colonists that always stay on a planet when ships load up. */
+const KEEP_HOME = 350;
+const SETTLERS = 150;
+
+export function botOrders(view: GameState, me: number): Order[] {
+  const s = clone(view), out: Order[] = [];
+  if (s.winners || !s.players[me]?.alive) return out;
+  /** Tries an order on the private copy and keeps it only when the rules accept it. */
+  const go = (o: Order): boolean => {
+    if (applyOrder(s, me, o) !== null) return false;
+    out.push(o);
+    return true;
+  };
+
+  diplomacy(s, me, go);
+  const mine = s.planets.filter(p => p.owner === me);
+  // Main base: the most populated shipyard, or simply the biggest planet.
+  const main = [...mine].sort((a, b) => Number(b.shipyard) - Number(a.shipyard) || b.colonists - a.colonists || a.id - b.id)[0];
+  const siege = warships(s, me, main, go);
+  haulers(s, me, main, siege, go);
+  economy(s, me, main, go);
+  return out;
+}
+
+type Go = (o: Order) => boolean;
+const isWarship = (x: Ship) => x.type !== 'scout' && SHIPS[x.type].attack > 0;
+const nearest = <T extends { x: number; y: number }>(from: { x: number; y: number }, list: T[]): T[] =>
+  [...list].sort((a, b) => dist(from, a) - dist(from, b));
+const hostile = (s: GameState, me: number, p: Planet) => p.owner !== null && !allied(s, me, p.owner);
+
+/** Accepts an offer when single and the other side is not much bigger. Never offers first, never leaves. */
+function diplomacy(s: GameState, me: number, go: Go) {
+  const others = s.players.filter(p => p.alive && p.id !== me);
+  // With one opponent left an alliance would only end the fun.
+  if (others.length < 2 || others.some(p => allied(s, me, p.id))) return;
+  const offer = others.find(p => s.pledges[p.id].includes(me) && planetCount(s, p.id) <= planetCount(s, me) + 2);
+  if (offer) go({ t: 'pledge', to: offer.id, on: true });
+}
+
+/** Fighting value of a group: total guns times total hull. Doubling a fleet makes it four times as strong. */
+const strength = (ships: Ship[], defense = 0) =>
+  (ships.reduce((n, x) => n + SHIPS[x.type].attack, 0) + defense * 4) * (ships.reduce((n, x) => n + x.hp, 0) + defense * 15);
+
+/** What we would face at a planet. Unknown defenses are guessed, and the guess grows with time. */
+function enemyStrength(s: GameState, me: number, p: Planet): number {
+  const guards = s.ships.filter(x => x.at === p.id && !allied(s, me, x.owner));
+  const defense = !hostile(s, me, p) ? 0 : p.defense < 0 ? 4 + s.turn / 8 : p.defense;
+  return strength(guards, defense);
+}
+
+/** Gathers warships at the main base and sends them out together. Returns the planet under siege, if any. */
+function warships(s: GameState, me: number, main: Planet | undefined, go: Go): Planet | undefined {
+  const fleet = s.ships.filter(x => x.owner === me && isWarship(x));
+  if (!fleet.length) return;
+  const heading = (p: Planet) => fleet.filter(x => x.at === p.id || x.dest === p.id);
+  // Ships already at or on the way to an enemy planet: carry on, unless they are clearly losing.
+  const fronts = s.planets.filter(p => hostile(s, me, p) && heading(p).length)
+    .sort((a, b) => strength(heading(b)) - strength(heading(a)) || a.id - b.id);
+  let front: Planet | undefined;
+  for (const p of fronts) {
+    if (strength(heading(p)) * 1.2 >= enemyStrength(s, me, p)) { front ??= p; continue; }
+    if (main) for (const x of heading(p)) go({ t: 'move', ship: x.id, dest: main.id });
+  }
+
+  const ready = fleet.filter(x => x.at !== null && x.dest === null && !hostile(s, me, planetById(s, x.at)!));
+  const atBase = ready.filter(x => x.at === main?.id);
+  // Rescue our own planets first, then reinforce the running siege, then pick a new target.
+  const attacked = s.planets.filter(p => p.owner === me && s.ships.some(x => x.at === p.id && isWarship(x) && !allied(s, me, x.owner)));
+  const rescue = attacked.find(p => strength(atBase) > enemyStrength(s, me, p));
+  let target = rescue ?? front;
+  if (!target && main && !attacked.includes(main) && atBase.length) {
+    // Bots start careful and get bolder later, so games do come to an end.
+    const margin = s.turn < 15 ? 2.5 : s.turn < 30 ? 1.8 : 1.3;
+    const effort = (p: Planet) => dist(main, p) + (p.defense < 0 ? 5 : p.defense) * 25 + (p.colonists < 0 ? 400 : p.colonists) / 5;
+    target = s.planets.filter(p => hostile(s, me, p) && strength(atBase) > margin * enemyStrength(s, me, p)
+      && atBase.every(x => fuelNeeded(x, p) <= x.fuel)).sort((a, b) => effort(a) - effort(b) || a.id - b.id)[0];
+    if (target) front = target;
+  }
+  for (const x of ready) {
+    if (target && x.at === main?.id) { if (x.at !== target.id) go({ t: 'move', ship: x.id, dest: target.id }); }
+    else if (main && x.at !== main.id) go({ t: 'move', ship: x.id, dest: main.id });
+  }
+  // Stopped in deep space (rare): head home as soon as the fuel allows it.
+  for (const x of fleet) if (x.at === null && x.dest === null && main) go({ t: 'move', ship: x.id, dest: main.id });
+  // Troops may only follow once our ships are in orbit.
+  return front && fleet.some(x => x.at === front.id && x.dest === null) ? front : undefined;
+}
+
+/** Freighters and scouts: settle planets, carry invasion troops, bring minerals home. */
+function haulers(s: GameState, me: number, main: Planet | undefined, siege: Planet | undefined, go: Go) {
+  const ships = s.ships.filter(x => x.owner === me && !isWarship(x));
+  const troopsFor = (p: Planet) => Math.ceil(Math.max(0, p.colonists) * 0.5 * (1 + Math.max(0, p.defense) * 0.15) * 1.3) + 5;
+  const guarded = (p: Planet) => s.ships.some(x => x.at === p.id && SHIPS[x.type].attack > 0 && !allied(s, me, x.owner));
+  // Free planets, plus tiny enemy colonies that nobody protects.
+  const landable = (p: Planet, troops: number) => !p.uncle && !guarded(p)
+    && (p.owner === null || (hostile(s, me, p) && p.colonists >= 0 && p.defense === 0 && troopsFor(p) <= troops));
+  const taken = new Set(s.ships.filter(x => allied(s, me, x.owner) && x.land && x.dest !== null).map(x => x.dest));
+  const settle = (ship: Ship, troops: number): Planet | undefined =>
+    nearest(ship, s.planets.filter(p => p.owner !== me && !taken.has(p.id) && landable(p, troops) && fuelNeeded(ship, p) <= ship.fuel))[0];
+  const land = (ship: Ship, p: Planet) => { if (go({ t: 'move', ship: ship.id, dest: p.id, land: true })) taken.add(p.id); };
+  const goHome = (ship: Ship) => {
+    const stops = nearest(ship, s.planets.filter(p => p.owner === me));
+    for (const p of main ? [main, ...stops] : stops)
+      if (p.id === ship.at || go({ t: 'move', ship: ship.id, dest: p.id, land: ship.colonists > 0 })) return;
+  };
+
+  const idle: Ship[] = [];
+  for (const x of ships) {
+    const here = x.at === null ? undefined : planetById(s, x.at), to = x.dest === null ? undefined : planetById(s, x.dest);
+    if (to) {
+      // Somebody else got there first and we did not come to invade: look for another planet.
+      if (x.land && to.owner !== me && to.id !== siege?.id && !landable(to, x.colonists)) {
+        const other = settle(x, x.colonists);
+        if (other) land(x, other); else goHome(x);
+      }
+    } else if (here?.owner === me) {
+      if (x.minerals || x.colonists) go({ t: 'transfer', ship: x.id, minerals: -x.minerals, colonists: -x.colonists });
+      idle.push(x);
+    } else if (x.colonists > 0) {
+      const p = here && landable(here, x.colonists) ? here : settle(x, x.colonists);
+      if (p) land(x, p); else goHome(x);
+    } else goHome(x);
+  }
+
+  // Invasion: all freighters at the base leave together, so their troops land as one force.
+  if (siege && main && siege.colonists >= 0 && siege.defense <= 6) {
+    const carriers = idle.filter(x => x.at === main.id && x.type === 'freighter' && fuelNeeded(x, siege) <= x.fuel);
+    const underway = ships.filter(x => x.dest === siege.id && x.land).reduce((n, x) => n + x.colonists, 0);
+    let need = troopsFor(siege) - underway;
+    const space = Math.min(carriers.length * SHIPS.freighter.cargo, main.colonists - 200);
+    // A big planet may need several waves, each one thins out the defenders.
+    if (need > 0 && space >= Math.min(need, 400)) for (const x of carriers) {
+      const n = Math.min(SHIPS.freighter.cargo, main.colonists - 200, need);
+      if (n <= 0 || !go({ t: 'transfer', ship: x.id, minerals: 0, colonists: n })) break;
+      land(x, siege); need -= n;
+      idle.splice(idle.indexOf(x), 1);
+    }
+  }
+
+  for (const x of idle) {
+    const p = planetById(s, x.at!)!, cargo = SHIPS[x.type].cargo;
+    const settlers = Math.min(cargo, SETTLERS, p.colonists - KEEP_HOME);
+    const target = settlers >= 20 ? settle(x, settlers) : undefined;
+    if (target && go({ t: 'transfer', ship: x.id, minerals: 0, colonists: settlers })) { land(x, target); continue; }
+    if (!main || p.id === main.id) continue;
+    // Going back empty is a waste: take minerals along.
+    const load = Math.min(cargo, Math.floor(p.minerals) - 40);
+    if (load > 0) go({ t: 'transfer', ship: x.id, minerals: load, colonists: 0 });
+    goHome(x);
+  }
+}
+
+/** Spends credits: transport first while planets are free, then mines, some defense, and warships. */
+function economy(s: GameState, me: number, main: Planet | undefined, go: Go) {
+  if (!main) return;
+  const mine = nearest(main, s.planets.filter(p => p.owner === me));
+  const yards = mine.filter(p => p.shipyard);
+  const free = s.planets.filter(p => p.owner === null && !p.uncle).length;
+  const count = (f: (x: Ship) => boolean) => s.ships.filter(x => x.owner === me && f(x)).length + yards.filter(p => p.building === 'freighter').length;
+  // About one freighter per three planets while there is land to grab, and enough for an invasion later.
+  const wanted = Math.min(free ? 5 : 4, 2 + Math.floor(mine.length / 3));
+
+  for (const p of mine) while (p.mines < (p === main ? 8 : 3) && go({ t: 'build', planet: p.id, kind: 'mine' }));
+  if (count(x => x.type === 'freighter') < wanted) for (const p of yards) if (go({ t: 'ship', planet: p.id, ship: 'freighter' })) break;
+  if (s.turn > 6) for (const p of mine) while (p.defense < (p === main ? 8 : 2) && go({ t: 'build', planet: p.id, kind: 'defense' }));
+  const types: ShipType[] = ['dreadnought', 'cruiser', 'frigate'];
+  for (const p of yards) for (const ship of types) if (go({ t: 'ship', planet: p.id, ship })) break;
+
+  // Leftovers: a second shipyard on a well populated planet, then more mines and defense at home.
+  const second = mine.find(p => !p.shipyard && p.colonists > MAX_COLONISTS / 5);
+  if (yards.length < 1 + Math.floor(mine.length / 6) && second) go({ t: 'build', planet: second.id, kind: 'shipyard' });
+  const spare = 150;
+  for (const p of mine) while (s.players[me].credits > spare && p.mines < (p === main ? 14 : 5) && go({ t: 'build', planet: p.id, kind: 'mine' }));
+  if (s.turn > 20) while (s.players[me].credits > spare && main.defense < 12 && go({ t: 'build', planet: main.id, kind: 'defense' }));
+}
