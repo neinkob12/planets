@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { UNCLES } from '../src/content/uncles.ts';
 import { botOrders } from '../src/engine/ai.ts';
-import { ALLIES_FROM, burnOf, HOLD, SHIPS, speedOf, TURN_LIMIT, VISION } from '../src/engine/data.ts';
+import { ALLIES_FROM, BOSS_FROM, burnOf, HOLD, SHIPS, speedOf, TURN_LIMIT, VISION } from '../src/engine/data.ts';
 import { allied, applyOrder, cargoUsed, clone, dist, fuelNeeded, newGame, resolveTurn, viewFor } from '../src/engine/engine.ts';
 import type { GameState, Order, UncleId } from '../src/engine/types.ts';
 
@@ -180,4 +180,50 @@ it('small colonies do not count, and the leader has to hold on', () => {
   for (const p of free) p.colonists = 100;
   for (let i = 1; i <= HOLD; i++) { s = resolveTurn(s, []); expect(s.winners).toBeNull(); expect(s.lead).toMatchObject({ ids: [0], turns: i }); }
   expect(resolveTurn(s, []).winners).toEqual([0]);
+});
+describe('Dr. Babsi', () => {
+  const withBabsi = (n = 3) => { let s = game(n, 3); s.turn = BOSS_FROM - 1; return resolveTurn(s, []); };
+  it('arrives, visits the leader and lets nobody else fight there', () => {
+    const s = withBabsi(); expect(s.boss).toBeTruthy();
+    const p = home(s, 1), x = ship(s, 0), free = nearestFree(s, x); Object.assign(free, { owner: 1, colonists: 300 });
+    s.boss!.target = p.id; p.colonists = 1000; Object.assign(park(x, p), { type: 'frigate', hp: 80 });
+    const next = resolveTurn(s, []);
+    expect(next.boss!.at).toBe(p.id);
+    expect(next.planets.find(q => q.id === p.id)!.colonists).toBe(636); // 1000, 40% in bed, then 6% growth
+    expect(next.boss!.damage[0]).toBeGreaterThan(0);
+    expect(next.news.some(n => n.text.startsWith('Battle at ' + p.name))).toBe(false);
+  });
+  it('goes to somebody else after a dinner promise, and dinners get more expensive', () => {
+    const s = withBabsi(); s.boss!.target = home(s, 1).id; s.players[1].credits = 1000;
+    ok(s, 1, { t: 'dinner' }); expect(s.players[1].credits).toBe(850);
+    expect(applyOrder(s, 1, { t: 'dinner' })).toMatch(/dinner/);
+    let next = s;
+    for (let i = 0; i < 3; i++) { next = resolveTurn(next, []); expect(next.planets.find(p => p.id === next.boss!.at)!.owner).not.toBe(1); }
+    ok(next, 1, { t: 'dinner' }); expect(next.boss!.dinners[1]).toBe(2);
+  });
+  it('can be beaten by two players together, who are then rewarded', () => {
+    let s = withBabsi(4); const p = home(s, 2); s.boss!.target = p.id;
+    for (const o of [0, 0, 0, 0, 1, 1, 1]) { const x = clone(s).ships.find(y => y.owner === o)!; s.ships.push(Object.assign(park(x, p), { id: s.nextId++, type: 'cruiser', weapon: 'torpedo', hp: SHIPS.cruiser.hull })); }
+    const before = s.players.map(q => q.credits);
+    for (let i = 0; i < 3 && s.boss; i++) { s.boss.target = p.id; s.boss.calm = s.boss.calm.map(() => 0); s = resolveTurn(s, []); }
+    expect(s.boss).toBeNull();
+    expect(s.players[0].credits).toBeGreaterThan(before[0] + 600); expect(s.players[1].credits).toBeGreaterThan(before[1] + 200);
+    expect(resolveTurn(s, []).boss).toBeNull(); // She does not come back.
+  });
+});
+it('gives every planet its own name, even on the biggest map', () => {
+  const names = game(6).planets.map(p => p.name);
+  expect(names.every(n => typeof n === 'string')).toBe(true); expect(new Set(names).size).toBe(names.length); expect(names.length).toBe(69);
+});
+it('helpers need a visit, do their job and then rest', () => {
+  let s = game(); const p = home(s, 0), uncle = s.planets.find(q => q.uncle === 'micke')!;
+  expect(applyOrder(s, 0, { t: 'hire', who: 'fizz' })).toMatch(/ship/);
+  park(ship(s, 0), uncle); ok(s, 0, { t: 'hire', who: 'fizz' });
+  expect(p.defense).toBe(9); expect(applyOrder(s, 0, { t: 'hire', who: 'fizz' })).toMatch(/tired/);
+  park(ship(s, 0), s.planets.find(q => q.uncle === 'florian')!); ok(s, 0, { t: 'hire', who: 'hook' });
+  const iron = home(s, 1).metals.iron; s = resolveTurn(s, []);
+  expect(home(s, 1).metals.iron).toBeLessThan(iron); expect(viewFor(s, 1).hired).toEqual([]);
+  park(ship(s, 0), s.planets.find(q => q.uncle === 'stefan')!); s.players[0].credits = 500;
+  ok(s, 0, { t: 'hire', who: 'scoop' }); s = resolveTurn(s, []);
+  expect(viewFor(s, 0).planets.every(q => q.colonists >= 0)).toBe(true); expect(viewFor(s, 1).planets.some(q => q.colonists < 0)).toBe(true);
 });

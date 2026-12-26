@@ -29,7 +29,7 @@ export const ENGINES: Record<EngineType, { label: string; speed: number; burn: n
 /** Damage factor against small ships, big ships (cruiser and up) and planet defenses. */
 export const WEAPONS: Record<WeaponType, { label: string; small: number; big: number; planet: number; titanium: number; credits: number; blurb: string }> = {
   laser: { label: 'Laser', small: 1.4, big: 0.9, planet: 0.8, titanium: 0.8, credits: 0, blurb: 'Best against small ships.' },
-  torpedo: { label: 'Torpedo', small: 0.6, big: 1.6, planet: 0.8, titanium: 1.3, credits: 1, blurb: 'Best against cruisers and dreadnoughts.' },
+  torpedo: { label: 'Torpedo', small: 0.6, big: 1.6, planet: 0.8, titanium: 1.3, credits: 1, blurb: 'Best against cruisers, dreadnoughts and Dr. Babsi.' },
   cannon: { label: 'Cannon', small: 0.9, big: 0.8, planet: 1.8, titanium: 1, credits: 0.5, blurb: 'Best against planet defenses.' },
 };
 export function shipCost({ ship, engine, weapon }: Design): Cost {
@@ -48,14 +48,30 @@ export const MAX_COLONISTS = 1500;
 export const VISION = 190;
 export const TURN_LIMIT = 30;
 /** Share of planets needed to win, by number of sides (index). */
-export const WIN_SHARE = [0, 0, 0.6, 0.5, 0.45, 0.4, 0.35];
+export const WIN_SHARE = [0, 0, 0.6, 0.45, 0.4, 0.33, 0.3];
 /** Friends who team up during the game need this much more. */
 export const ALLY_EXTRA = 0.22;
 /** Smaller colonies do not count for victory. */
 export const MIN_COLONY = 100;
 /** Turns the leader has to hold on. */
 export const HOLD = 3;
+/** Helpers with a lasting effect work this many turns. */
+export const HELPER_TURNS = 3;
+/** Turns until the same helper works for you again. */
+export const HELPER_REST = 6;
+/** Free planets on the map per player, uncles not counted. */
+export const PLANETS_EACH = 11;
 export const ALLIES_FROM = 6;
+/** Dr. Babsi announces herself, then arrives. */
+export const BOSS_WARN = 10;
+export const BOSS_FROM = 12;
+/** Share of her hull that her own potion restores each turn. */
+export const BOSS_HEAL = 0.1;
+/** Damage of one syringe. She throws three per round. */
+export const BOSS_NEEDLE = 45;
+/** Turns of peace that one dinner buys. */
+export const DINNER_TURNS = 3;
+export const dinnerCost = (before: number) => 150 + before * 100;
 export function buildCost(kind: BuildKind, level: number): Cost {
   if (kind === 'mine') return { credits: 20 + level * 6, iron: 5, titanium: 0, cobalt: 0 };
   if (kind === 'defense') return { credits: 25 + level * 4, iron: 6, titanium: 4, cobalt: 0 };

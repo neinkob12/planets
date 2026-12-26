@@ -2,16 +2,18 @@ import { UNCLES } from '../content/uncles.ts';
 import { burnOf, metalSum, VISION } from '../engine/data.ts';
 import { allied, fuelNeeded, planetById, turnsNeeded } from '../engine/engine.ts';
 import type { GameState, Planet, Ship } from '../engine/types.ts';
+import { T } from './lang.ts';
 import { PORTRAITS } from './portraits.ts';
 import { planetSprite, shipSprite } from './sprites.ts';
 
 type Sel = { kind: string; id: number } | null;
 const GROUND = ['#8c8478', '#7c8890', '#94785c', '#7e8a6c'];
 const f = (i: number, k: number) => { const v = Math.sin(i * k) * 43758.5; return v - Math.floor(v); };
-const stars = Array.from({ length: 300 }, (_, i) =>
-  `<rect x="${(f(i, 12.9) * 1700 - 250).toFixed(0)}" y="${(f(i, 78.2) * 1200 - 200).toFixed(0)}" width="1.5" height="1.5" fill="${['#fff', '#7d8494', '#4d5361'][i % 3]}"/>`).join('');
-const grid = Array.from({ length: 13 }, (_, i) => `M${i * 100} 0V800${i < 9 ? `M0 ${i * 100}H1200` : ''}`).join('');
-const coords = Array.from({ length: 12 }, (_, i) => `<text x="${i * 100 + 4}" y="-5">${'ABCDEFGHIJKL'[i]}</text>${i < 8 ? `<text x="-14" y="${i * 100 + 14}">${i + 1}</text>` : ''}`).join('');
+const stars = Array.from({ length: 420 }, (_, i) =>
+  `<rect x="${(f(i, 12.9) * 2200 - 250).toFixed(0)}" y="${(f(i, 78.2) * 1600 - 200).toFixed(0)}" width="1.5" height="1.5" fill="${['#fff', '#7d8494', '#4d5361'][i % 3]}"/>`).join('');
+const steps = (n: number) => Array.from({ length: Math.ceil(n / 100) }, (_, i) => i);
+const grid = (w: number, h: number) => [...steps(w), steps(w).length].map(i => `M${Math.min(i * 100, w)} 0V${h}`).join('') + [...steps(h), steps(h).length].map(i => `M0 ${Math.min(i * 100, h)}H${w}`).join('');
+const coords = (w: number, h: number) => steps(w).map(i => `<text x="${i * 100 + 4}" y="-5">${String.fromCharCode(65 + i)}</text>`).join('') + steps(h).map(i => `<text x="-18" y="${i * 100 + 14}">${i + 1}</text>`).join('');
 const ship = (x: number, y: number, color: string, k = 1) => `<image class="px" href="${shipSprite(color)}" x="${x - 4.5 * k}" y="${y - 4 * k}" width="${9 * k}" height="${8 * k}"/>`;
 /** Corner brackets, the classic selection cursor. */
 const brackets = (x: number, y: number, r: number, cls: string) => {
@@ -29,9 +31,18 @@ export function drawMap(s: GameState, me: number, sel: Sel, aiming: Ship[], hint
   }).join('');
   const flying = s.ships.filter(x => x.at === null).map(x => (sel?.kind === 'ship' && sel.id === x.id ? brackets(x.x, x.y, 12, 'sel') : '') + ship(x.x, x.y, s.players[x.owner].color, 1.4)).join('');
   return `<g fill="#0b1626">${eyes.map(e => `<circle cx="${e.x}" cy="${e.y}" r="${VISION}"/>`).join('')}</g>
-  <path d="${grid}" stroke="#1b2836" fill="none"/><g font-size="12" fill="#4f6478">${coords}</g>${stars}
+  <path d="${grid(s.width, s.height)}" stroke="#1b2836" fill="none"/><g font-size="12" fill="#4f6478">${coords(s.width, s.height)}</g>${stars}
   ${range ? `<circle cx="${aiming[0].x}" cy="${aiming[0].y}" r="${range}" fill="none" stroke="#ffe95a" stroke-dasharray="3 5"/>` : ''}
-  ${paths}${s.planets.map(p => planet(s, me, p, sel, aiming, hint === p.id)).join('')}${flying}`;
+  ${paths}${s.planets.map(p => planet(s, me, p, sel, aiming, hint === p.id)).join('')}${flying}${boss(s)}`;
+}
+
+/** Dr. Babsi hovers above the planet she visits. The green line shows where she goes next. */
+function boss(s: GameState): string {
+  const b = s.boss; if (!b) return '';
+  const to = b.target === null ? undefined : planetById(s, b.target), y = b.y - 46;
+  return `<g data-boss>${to ? `<line x1="${b.x}" y1="${y}" x2="${to.x}" y2="${to.y}" stroke="#7dfc7a" stroke-width="2" stroke-dasharray="7 5"/><circle cx="${to.x}" cy="${to.y}" r="26" fill="none" stroke="#7dfc7a" stroke-width="2" stroke-dasharray="4 4"/>` : ''}
+  <image class="px" href="${PORTRAITS.babsi}" x="${b.x - 21}" y="${y - 21}" width="42" height="42"/><rect x="${b.x - 21}" y="${y - 21}" width="42" height="42" fill="none" stroke="#7dfc7a" stroke-width="2.5"/>
+  <path d="M${b.x - 21} ${y - 27}h42" stroke="#3a1410" stroke-width="5"/><path d="M${b.x - 21} ${y - 27}h${Math.max(1, 42 * b.hp / b.max)}" stroke="#7dfc7a" stroke-width="5"/></g>`;
 }
 
 function planet(s: GameState, me: number, p: Planet, sel: Sel, aiming: Ship[], hinted: boolean): string {
@@ -50,5 +61,5 @@ function planet(s: GameState, me: number, p: Planet, sel: Sel, aiming: Ship[], h
   }).join('');
   const eta = aiming.length && !far ? Math.max(...aiming.map(x => turnsNeeded(x, p))) : 0;
   return `<g data-p="${p.id}" opacity="${far ? 0.3 : 1}">${body}${picked ? brackets(p.x, p.y, r + 10, 'sel') : ''}${hinted ? brackets(p.x, p.y, r + 16, 'hint') : ''}${chips}
-  ${label(p.x, p.y + r + 19, p.name.replace(/[&<>]/g, '') + (eta ? `, ${eta} turn${eta > 1 ? 's' : ''}` : ''), color || '#c4c8cc', 'class="name"')}</g>`;
+  ${label(p.x, p.y + r + 19, p.name.replace(/[&<>]/g, '') + (eta ? `, ${eta > 1 ? T`${eta} turns` : T`1 turn`}` : ''), color || '#c4c8cc', 'class="name"')}</g>`;
 }

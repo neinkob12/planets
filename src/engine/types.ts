@@ -1,5 +1,8 @@
 // Pure data shapes. The whole GameState is JSON, so it can live in a database later.
 export type UncleId = 'micke' | 'stefan' | 'florian';
+/** Everybody with a portrait. */
+export type CastId = UncleId | 'babsi';
+export type HelperId = 'fizz' | 'shake' | 'scoop' | 'inky' | 'patch' | 'hook';
 export type ShipType = 'scout' | 'freighter' | 'frigate' | 'cruiser' | 'dreadnought';
 export type BuildKind = 'mine' | 'defense' | 'shipyard';
 /** iron: hulls and buildings. titanium: weapons. cobalt: engines. */
@@ -49,8 +52,16 @@ export interface News {
   /** Player ids who may read it; null means everyone. */
   to: number[] | null;
   planet?: number;
-  /** Set when an uncle should pop up for the readers. */
-  uncle?: UncleId;
+  /** Set when an uncle or Dr. Babsi should pop up for the readers. */
+  uncle?: CastId;
+}
+/** Dr. Babsi. Everybody can see where she is and where she goes next. */
+export interface Boss {
+  hp: number; max: number; x: number; y: number;
+  /** Planet she is at, and the one she will visit when this turn ends. */
+  at: number | null; target: number | null;
+  /** Per player: last turn she leaves them alone, dinners so far, damage done to her. */
+  calm: number[]; dinners: number[]; damage: number[];
 }
 export interface GameState {
   version: 3; turn: number; seed: number; nextId: number;
@@ -71,6 +82,10 @@ export interface GameState {
   lead: { ids: number[]; turns: number } | null;
   /** Fixed teams of two: players 0+1, 2+3, 4+5. */
   teams?: boolean;
+  /** Missing until she arrives, null once she went home. */
+  boss?: Boss | null;
+  /** Helpers at work: hired in turn `from`, free for the same player again after HELPER_REST turns. */
+  hired?: { who: HelperId; player: number; from: number }[];
 }
 export type Order =
   | { t: 'move'; ship: number; dest: number | null; land?: boolean }
@@ -79,6 +94,10 @@ export type Order =
   | { t: 'build'; planet: number; kind: BuildKind }
   | { t: 'ship'; planet: number; ship: ShipType; engine?: EngineType; weapon?: WeaponType }
   | { t: 'pledge'; to: number; on: boolean }
+  /** Promise to come to dinner, so that Dr. Babsi visits somebody else. */
+  | { t: 'dinner' }
+  /** Hire an uncle's helper. Needs a ship at the uncle. */
+  | { t: 'hire'; who: HelperId }
   | { t: 'acceptQuest'; uncle: UncleId; quest: number }
   | { t: 'deliverQuest'; uncle: UncleId };
 

@@ -4,7 +4,7 @@ const cache = new Map<string, string>();
 type RGB = [number, number, number];
 const rgb = (h: string): RGB => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)) as RGB;
 const mix = (a: RGB, b: RGB, t: number): RGB => a.map((v, i) => Math.round(v + (b[i] - v) * t)) as RGB;
-const noise = (x: number, y: number, s: number) => { const v = Math.sin(x * 12.9 + y * 78.2 + s * 37.7) * 43758.5; return v - Math.floor(v); };
+export const noise = (x: number, y: number, s: number) => { const v = Math.sin(x * 12.9 + y * 78.2 + s * 37.7) * 43758.5; return v - Math.floor(v); };
 /** Smooth noise for continents and clouds. */
 function land(x: number, y: number, s: number) {
   const X = Math.floor(x), Y = Math.floor(y), f = (t: number) => t * t * (3 - 2 * t), u = f(x - X), v = f(y - Y);
@@ -24,13 +24,13 @@ export function paintPlanet(g: CanvasRenderingContext2D, ox: number, oy: number,
     g.fillStyle = `rgb(${c})`; g.fillRect(ox + x, oy + y, 1, 1);
   }
 }
-function sprite(key: string, w: number, h: number, paint: (g: CanvasRenderingContext2D) => void) {
+export function sprite(key: string, w: number, h: number, paint: (g: CanvasRenderingContext2D) => void) {
   let url = cache.get(key);
   if (!url) { const c = document.createElement('canvas'); c.width = w; c.height = h; paint(c.getContext('2d')!); url = c.toDataURL(); cache.set(key, url); }
   return url;
 }
 export const planetSprite = (size: number, color: string, seed: number) => sprite(`p${size}${color}${seed % 7}`, size, size, g => paintPlanet(g, 0, 0, size, color, seed % 7));
-const SHIP = ['....#....', '...#+#...', '...#+#...', '..##+##..', '.###+###.', '#########', '#.##.##.#', '...#.#...'];
+export const SHIP = ['....#....', '...#+#...', '...#+#...', '..##+##..', '.###+###.', '#########', '#.##.##.#', '...#.#...'];
 export const shipSprite = (color: string) => sprite('s' + color, 9, 8, g => SHIP.forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== '.') { g.fillStyle = ch === '+' ? '#ffffff' : color; g.fillRect(x, y, 1, 1); } })));
 
 /** Title picture: a ringed gas giant and a small moon, in chunky pixels. */

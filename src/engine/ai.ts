@@ -1,7 +1,7 @@
 // Bot player. Pure and deterministic: it reads only its own view and returns a list of orders.
 // It keeps no memory, so every ship's job is worked out again each turn from where the ship is.
-import { ALLIES_FROM, MAX_COLONISTS, METALS, metalSum, MIN_COLONY, noMetal, SHIPS } from './data.ts';
-import { allied, applyOrder, winTarget, clone, dist, fuelNeeded, planetById, planetCount } from './engine.ts';
+import { ALLIES_FROM, MAX_COLONISTS, METALS, metalSum, MIN_COLONY, dinnerCost, noMetal, SHIPS, WEAPONS } from './data.ts';
+import { allied, applyOrder, winTarget, clone, dist, fuelNeeded, planetById, planetCount, turnsNeeded } from './engine.ts';
 import type { GameState, Order, Planet, Ship, ShipType, WeaponType } from './types.ts';
 
 /** Colonists that always stay on a planet when ships load up. */
@@ -19,6 +19,9 @@ export function botOrders(view: GameState, me: number): Order[] {
   };
 
   diplomacy(s, me, go);
+  // Buys itself out of a house call, but only twice. After that Dr. Babsi has to be fought.
+  const b = s.boss;
+  if (b && b.target !== null && planetById(s, b.target)!.owner === me && b.dinners[me] < 2 && s.players[me].credits >= dinnerCost(b.dinners[me]) + 200) go({ t: 'dinner' });
   const mine = s.planets.filter(p => p.owner === me);
   // Main base: the most populated shipyard, or simply the biggest planet.
   const main = [...mine].sort((a, b) => Number(b.shipyard) - Number(a.shipyard) || b.colonists - a.colonists || a.id - b.id)[0];
@@ -77,6 +80,13 @@ function warships(s: GameState, me: number, main: Planet | undefined, go: Go): P
   // Rescue our own planets first, then reinforce the running siege, then pick a new target.
   const attacked = s.planets.filter(p => p.owner === me && s.ships.some(x => x.at === p.id && isWarship(x) && !allied(s, me, x.owner)));
   const rescue = attacked.find(p => strength(atBase) > enemyStrength(s, me, p));
+  // Joins the fight against Dr. Babsi once she is weak enough.
+  const b = s.boss, patient = b && b.target !== null ? planetById(s, b.target) : undefined;
+  if (b && patient && atBase.length && 5 * atBase.reduce((n, x) => n + SHIPS[x.type].attack * WEAPONS[x.weapon].big, 0) > b.hp * 0.8
+    && atBase.every(x => fuelNeeded(x, patient) <= x.fuel && turnsNeeded(x, patient) === 1)) {
+    for (const x of atBase) if (x.at !== patient.id) go({ t: 'move', ship: x.id, dest: patient.id });
+    return;
+  }
   let target = rescue ?? front;
   if (!target && main && !attacked.includes(main) && atBase.length) {
     // Bots start careful and get bolder later, so games do come to an end.
@@ -171,7 +181,7 @@ function economy(s: GameState, me: number, main: Planet | undefined, go: Go) {
   const free = s.planets.filter(p => p.owner === null && !p.uncle).length;
   const count = (f: (x: Ship) => boolean) => s.ships.filter(x => x.owner === me && f(x)).length + yards.filter(p => p.building?.ship === 'freighter').length;
   // About one freighter per three planets while there is land to grab, and enough for an invasion later.
-  const wanted = Math.min(free ? 5 : 4, 2 + Math.floor(mine.length / 3));
+  const wanted = Math.min(free ? 7 : 4, 2 + Math.floor(mine.length / 3));
 
   for (const p of mine) while (p.mines < (p === main ? 8 : 3) && go({ t: 'build', planet: p.id, kind: 'mine' }));
   if (count(x => x.type === 'freighter') < wanted) for (const p of yards) if (go({ t: 'ship', planet: p.id, ship: 'freighter' })) break;

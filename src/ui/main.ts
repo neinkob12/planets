@@ -1,15 +1,23 @@
 import './style.css';
+import { BABSI, CAST } from '../content/babsi.ts';
+import { GAME } from '../content/name.ts';
 import { UNCLES } from '../content/uncles.ts';
+import { HELPER_IDS, HELPERS } from '../content/helpers.ts';
+import { isCalm } from '../engine/boss.ts';
 import { botOrders } from '../engine/ai.ts';
-import { ALLIES_FROM, buildCost, burnOf, ENGINES, HOLD, MAX_DEFENSE, MAX_MINES, METALS, MIN_COLONY, SHIP_TYPES, shipCost, SHIPS, speedOf, TURN_LIMIT, WEAPONS } from '../engine/data.ts';
+import { ALLIES_FROM, BOSS_FROM, BOSS_HEAL, buildCost, burnOf, DINNER_TURNS, dinnerCost, ENGINES, HOLD, MAX_DEFENSE, MAX_MINES, METALS, MIN_COLONY, SHIP_TYPES, shipCost, SHIPS, speedOf, TURN_LIMIT, WEAPONS } from '../engine/data.ts';
 import type { Cost } from '../engine/data.ts';
-import { allied, applyOrder, cargoUsed, dist, income, newGame, partner, planetById, resolveTurn, shipById, sideOf, turnsNeeded, troopsNeeded, viewFor, visiting, winTarget } from '../engine/engine.ts';
-import type { BuildKind, Design, EngineType, GameState, Metal, Order, Planet, Ship, ShipType, UncleId, WeaponType } from '../engine/types.ts';
+import { allied, applyOrder, cargoUsed, dist, fuelNeeded, helping, income, newGame, partner, planetById, resolveTurn, restsUntil, shipById, sideOf, taxes, turnsNeeded, troopsNeeded, viewFor, visiting, winTarget } from '../engine/engine.ts';
+import type { BuildKind, CastId, Design, EngineType, GameState, HelperId, Metal, Order, Planet, Ship, ShipType, UncleId, WeaponType } from '../engine/types.ts';
 import { $, esc } from './html.ts';
+import { lang, langSwitch, setLang, T, tr } from './lang.ts';
+import type { Lang } from '../content/i18n.ts';
 import { drawMap } from './map.ts';
-import { api, ApiError, invited, ONLINE, online, stopPolling, timeLeft } from './online.ts';
+import { api, ApiError, invited, ONLINE, online, redrawOnline, stopPolling, timeLeft } from './online.ts';
 import type { Chat, GameInfo } from './online.ts';
 import { PORTRAITS } from './portraits.ts';
+import { paperHtml } from './paper.ts';
+import { helperSprite } from './scenes.ts';
 import { paintTitle } from './sprites.ts';
 import { STEPS, TUTORIAL_SEED } from './tutorial.ts';
 
@@ -29,7 +37,7 @@ let queue: string[] = [];
 const dlg = $<HTMLDialogElement>('#dlg');
 
 let lesson: number | null = null;   // Current tutorial step.
-const portrait = (u: UncleId, cls = '') => `<img class="px ${cls}" src="${PORTRAITS[u]}" alt="${esc(UNCLES[u].name)}">`;
+const portrait = (u: CastId, cls = '') => `<img class="px ${cls}" src="${PORTRAITS[u]}" alt="${esc(CAST[u].name)}">`;
 
 interface Saved { base: GameState; orders: Order[]; lesson?: number | null }
 const hot = (window as any).claude?.hot;
@@ -50,7 +58,7 @@ function rebuild() {
 }
 function give(o: Order): boolean {
   const err = applyOrder(view, ME, o);
-  if (err) { toast(err); return false; }
+  if (err) { toast(tr(err)); return false; }
   orders.push(o); save(); return true;
 }
 
@@ -58,30 +66,32 @@ function give(o: Order): boolean {
 function startScreen() {
   base = null; lesson = null; net = null; ME = 0; stopPolling(); clearTimeout(pollTimer);
   $('#app').innerHTML = `<main class="start"><canvas id="sky" aria-hidden="true"></canvas><div class="box">
-  <h1>Uncles of the galaxy</h1>
-  <div class="trio">${(Object.keys(UNCLES) as UncleId[]).map(u => `<figure>${portrait(u)}<figcaption>${esc(UNCLES[u].name)}</figcaption></figure>`).join('')}</div>
-  ${ONLINE ? '<form><button type="button" class="hot" data-a="online">Play online with family</button></form>' : ''}
-  <form id="new">${ONLINE ? '<h3>Practice alone</h3>' : ''}<label>Your name<input id="pname" maxlength="20" value="Commander" required></label>
-  <label>Game<select id="mode"><option value="1">You against 1 computer</option><option value="3" selected>You against 3 computers</option><option value="5">You against 5 computers</option><option value="t3">Teams of two, 4 players</option><option value="t5">Teams of two, 6 players</option></select></label>
-  <button class="hot">Start game</button><button type="button" data-a="learn">Tutorial (5 minutes)</button>${load() ? '<button type="button" data-a="resume">Continue saved game</button>' : ''}</form></div></main>`;
+  <div class="half">${langSwitch()}<h1>${GAME}</h1>
+  <div class="trio">${(Object.keys(CAST) as CastId[]).map(u => `<figure>${portrait(u)}<figcaption>${esc(CAST[u].name)}</figcaption></figure>`).join('')}</div></div><div class="half">
+  ${ONLINE ? '<form><button type="button" class="hot" data-a="online">' + T`Play online with family` + '</button></form>' : ''}
+  <form id="new">${ONLINE ? `<h3>${T`Practice alone`}</h3>` : ''}<label>${T`Your name`}<input id="pname" maxlength="20" value="Commander" required></label>
+  <label>${T`Game`}<select id="mode"><option value="1">${T`You against 1 computer`}</option><option value="3" selected>${T`You against 3 computers`}</option><option value="5">${T`You against 5 computers`}</option><option value="t3">${T`Teams of two, 4 players`}</option><option value="t5">${T`Teams of two, 6 players`}</option></select></label>
+  <button class="hot">${T`Start game`}</button><button type="button" data-a="learn">${T`Tutorial (5 minutes)`}</button>${load() ? `<button type="button" data-a="resume">${T`Continue saved game`}</button>` : ''}</form></div></div></main>`;
   paintTitle($<HTMLCanvasElement>('#sky'));
   $('#new').addEventListener('submit', e => {
     e.preventDefault();
     const mode = $<HTMLSelectElement>('#mode').value, teams = mode[0] === 't';
-    start(Number(teams ? mode[1] : mode), teams, Date.now() % 2 ** 31);
-    help();
+    start(Number(teams ? mode[1] : mode), teams, Date.now() % 2 ** 31, learned() ? null : 0);
+    if (learned()) help();
   });
 }
 function start(bots: number, teams: boolean, seed: number, step: number | null = null) {
   const name = $<HTMLInputElement>('#pname').value.trim() || 'Commander';
   begin({ base: newGame({ seed, teams, players: [{ name, isBot: false }, ...BOTS.slice(0, bots).map(name => ({ name, isBot: true }))] }), orders: [], lesson: step });
 }
+/** The first game ever comes with the guide, whatever kind of game it is. */
+const learned = () => remember('learned') !== '';
 function begin(s: Saved) {
-  base = s.base; orders = s.orders; lesson = s.lesson ?? null; rebuild(); save();
+  base = s.base; orders = s.orders; lesson = s.lesson ?? null; rebuild(); if (!net) save();
   const home = view.planets.find(p => p.owner === ME);
-  sel = home && lesson === null ? { kind: 'planet', id: home.id } : null; aiming = [];
-  $('#app').innerHTML = `<main class="game"><header></header><div id="coach"></div><div class="mapbox"><svg id="map" role="img" aria-label="Star map"></svg><div id="banner"></div>
-  <div class="zoom"><button data-a="zoom:1.35" aria-label="Zoom in">+</button><button data-a="zoom:0.74" aria-label="Zoom out">−</button><button data-a="fit" aria-label="Show whole map">⤢</button></div></div><aside></aside></main>`;
+  sel = null; aiming = [];
+  $('#app').innerHTML = `<main class="game"><header></header><div id="coach"></div><div class="mapbox"><svg id="map" role="img" aria-label="${T`Star map`}"></svg><div id="banner"></div>
+  <div class="zoom"><button data-a="zoom:1.35" aria-label="${T`Zoom in`}">+</button><button data-a="zoom:0.74" aria-label="${T`Zoom out`}">−</button><button data-a="fit" aria-label="${T`Show whole map`}">⤢</button></div><div id="boss"></div></div><aside></aside></main>`;
   mapInput();
   const box = $('.mapbox').getBoundingClientRect();
   cam = { x: home?.x ?? 600, y: home?.y ?? 400, z: Math.min(box.width, box.height) / 420 };
@@ -90,23 +100,25 @@ function begin(s: Saved) {
 
 /* ---------- drawing ---------- */
 function header() {
-  const me = view.players[ME], mine = view.planets.filter(p => p.owner === ME);
-  $('header').innerHTML = `<div class="stat"><b>${view.turn} / ${TURN_LIMIT}</b><span>Turn</span></div>
-  <div class="stat"><b>${me.credits}</b><span>Credits (+${mine.reduce((n, p) => n + income(p), 0)})</span></div>
-  <div class="stat"><b>${sideOf(view, ME).reduce((n, id) => n + view.scores[id], 0)} / ${winTarget(view, sideOf(view, ME).length)}</b><span>${view.teams ? 'Team planets' : 'Planets to win'}</span></div>
-  <div class="go"><button data-a="players">Rivals</button><button data-a="menu">Menu</button><button data-a="undo" ${orders.length ? '' : 'disabled'}>Undo</button>${net ? `<button data-a="chat">Chat${unread() ? ` (${unread()})` : ''}</button>` : ''}<button class="hot" data-a="end" ${view.winners || !view.players[ME].alive ? 'disabled' : ''}>${net?.ready ? 'Not ready yet' : 'End turn'}</button></div>${netLine()}`;
+  const me = view.players[ME];
+  $('header').innerHTML = `<div class="stat"><b>${view.turn} / ${TURN_LIMIT}</b><span>${T`Turn`}</span></div>
+  <div class="stat"><b>${me.credits}</b><span>${T`Credits (+${taxes(view, ME)})`}</span></div>
+  <div class="stat"><b>${sideOf(view, ME).reduce((n, id) => n + view.scores[id], 0)} / ${winTarget(view, sideOf(view, ME).length)}</b><span>${view.teams ? T`Team planets` : T`Planets to win`}</span></div>
+  <div class="go"><button data-a="ideas" ${sel || aiming.length ? '' : 'disabled'}>${T`What now?`}</button><button data-a="players">${T`Rivals`}</button><button data-a="menu">${T`Menu`}</button><button data-a="undo" ${orders.length ? '' : 'disabled'}>${T`Undo`}</button>${net ? `<button data-a="chat">Chat${unread() ? ` (${unread()})` : ''}</button>` : ''}<button class="hot" data-a="end" ${view.winners || !view.players[ME].alive ? 'disabled' : ''}>${net?.ready ? T`Not ready yet` : T`End turn`}</button></div>${netLine()}`;
+  const b = view.boss;
+  $('#boss').innerHTML = b ? `<button data-a="babsi" aria-label="${T`Dr. Babsi is here`}">${portrait('babsi')}<i style="width:${Math.max(3, b.hp / b.max * 100)}%"></i></button>` : '';
 }
 function render() {
-  const ctx = { view, orders, sel, aiming };
-  while (lesson !== null && STEPS[lesson]?.done?.(ctx)) { lesson++; save(); }
+  const ctx = { view, orders, sel, aiming, me: ME };
+  while (lesson !== null && STEPS[lesson]?.done?.(ctx)) { lesson++; if (!net) save(); }
   const step = lesson === null ? null : STEPS[lesson];
   hint = step?.planet?.(ctx) ?? null;
   const goal = hint;
-  $('#coach').innerHTML = step ? `<div class="coach">${portrait('florian')}<div><p>${step.text}</p><div class="row">${step.done ? '' : `<button class="hot" data-a="learned">${lesson === STEPS.length - 1 ? 'Finish' : 'Next'}</button>`}<span class="soft">Step ${lesson! + 1} of ${STEPS.length}</span>${lesson === STEPS.length - 1 ? '' : '<button class="plain" data-a="quit">Skip tutorial</button>'}</div></div></div>` : '';
+  $('#coach').innerHTML = step ? `<div class="coach">${portrait('florian')}<div><p>${tr(step.text)}</p><div class="row">${step.done ? '' : `<button class="hot" data-a="learned">${lesson === STEPS.length - 1 ? T`Finish` : T`Next`}</button>`}<span class="soft">${T`Step ${lesson! + 1} of ${STEPS.length}`}</span>${lesson === STEPS.length - 1 ? '' : `<button class="plain" data-a="quit">${T`Skip tutorial`}</button>`}</div></div></div>` : '';
   header();
   $('aside').innerHTML = panel();
   const first = aiming.length ? shipById(view, aiming[0]) : null;
-  $('#banner').innerHTML = first ? `<div class="banner"><span>Tap a planet to send ${aiming.length > 1 ? aiming.length + ' ships' : esc(first.name)}.</span><button data-a="cancel">Cancel</button></div>` : '';
+  $('#banner').innerHTML = first ? `<div class="banner"><span>${aiming.length > 1 ? T`Tap a planet to send ${aiming.length} ships.` : T`Tap a planet to send ${esc(tr(first.name))}.`}</span><button data-a="cancel">${T`Cancel`}</button></div>` : '';
   if (goal !== null) showPlanet(planetById(view, goal)!);
   drawCam(); paint();
   const target = step?.at?.(ctx), el = target ? document.querySelector<HTMLElement>(target) : null;
@@ -124,85 +136,124 @@ function showPlanet(p: Planet) {
 }
 function drawCam() {
   const m = $('#map'), w = m.clientWidth / cam.z, h = m.clientHeight / cam.z;
-  m.classList.toggle('far', cam.z < 0.5);
+  m.classList.toggle('far', cam.z < 0.45); m.classList.toggle('mid', cam.z < 0.8);
   m.setAttribute('viewBox', `${cam.x - w / 2} ${cam.y - h / 2} ${w} ${h}`);
 }
 const fact = (v: unknown, l: string) => `<div><b>${v}</b><span>${l}</span></div>`;
-const metalFacts = (m: Record<Metal, number>) => METALS.map(k => fact(m[k], k[0].toUpperCase() + k.slice(1))).join('');
-const price = (c: Cost) => [`${c.credits} credits`, ...METALS.filter(m => c[m]).map(m => `${c[m]} ${m}`)].join(', ');
+const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
+const metalFacts = (m: Record<Metal, number>) => METALS.map(k => fact(m[k], cap(tr(k)))).join('');
+const price = (c: Cost) => [T`${c.credits} credits`, ...METALS.filter(m => c[m]).map(m => `${c[m]} ${tr(m)}`)].join(', ');
 const canPay = (p: Planet, c: Cost) => view.players[ME].credits >= c.credits && METALS.every(m => p.metals[m] >= c[m]);
 const known = (n: number) => n < 0 ? '?' : Math.floor(n);
-const owner = (id: number | null) => id === null ? '<span class="soft">Unclaimed</span>' : `<span><i class="dot" style="background:${view.players[id].color}"></i>${esc(view.players[id].name)}</span>`;
+const owner = (id: number | null) => id === null ? `<span class="soft">${T`Unclaimed`}</span>` : `<span><i class="dot" style="background:${view.players[id].color}"></i>${esc(view.players[id].name)}</span>`;
 function shipRow(x: Ship) {
-  const load = [x.colonists && `${x.colonists} colonists`, ...METALS.map(m => x.metals[m] && `${x.metals[m]} ${m}`)].filter(Boolean).join(', ');
-  const to = x.dest === null ? '' : `to ${planetById(view, x.dest)!.name}`;
-  return `<button class="item" data-a="ship:${x.id}"><span><i class="dot" style="background:${view.players[x.owner].color}"></i>${esc(x.name)}<small>${esc([to, load].filter(Boolean).join(' / ') || (x.owner === ME ? 'Waiting for orders' : view.players[x.owner].name))}</small></span><span aria-hidden="true">›</span></button>`;
+  const load = [x.colonists && T`${x.colonists} colonists`, ...METALS.map(m => x.metals[m] && `${x.metals[m]} ${tr(m)}`)].filter(Boolean).join(', ');
+  const to = x.dest === null ? '' : T`to ${planetById(view, x.dest)!.name}`;
+  return `<button class="item" data-a="ship:${x.id}"><span><i class="dot" style="background:${view.players[x.owner].color}"></i>${esc(tr(x.name))}<small>${esc([to, load].filter(Boolean).join(' / ') || (x.owner === ME ? T`Waiting for orders` : view.players[x.owner].name))}</small></span><span aria-hidden="true">›</span></button>`;
 }
 function panel(): string {
   if (sel?.kind === 'ship') { const x = shipById(view, sel.id); if (x) return shipPanel(x); }
   if (sel?.kind === 'planet') { const p = planetById(view, sel.id); if (p) return planetPanel(p); }
   const fleet = view.ships.filter(x => x.owner === ME);
-  return `<h2>Your fleet</h2><div class="list">${fleet.map(shipRow).join('') || '<p class="soft">No ships yet. Build one at a shipyard.</p>'}</div>`;
+  return `${ideas()}<h2>${T`Your fleet`}</h2><div class="list">${fleet.map(shipRow).join('') || `<p class="soft">${T`No ships yet. Build one at a shipyard.`}</p>`}</div>`;
+}
+/** Nearest free planet this ship can settle from where it is, and how many colonists it would take along. */
+function settleGoal(x: Ship): { to: Planet; load: number } | null {
+  const from = x.at === null ? undefined : planetById(view, x.at);
+  if (from?.owner !== ME || x.dest !== null || cargoUsed(x)) return null;
+  const load = Math.min(SHIPS[x.type].cargo, 150, from.colonists - 200); if (load < MIN_COLONY) return null;
+  const taken = view.ships.filter(y => y.owner === ME && y.land).map(y => y.dest);
+  const to = view.planets.filter(p => p.owner === null && !p.uncle && !taken.includes(p.id) && load >= troopsNeeded(p) + 20 && fuelNeeded(x, p) <= x.fuel).sort((a, b) => dist(x, a) - dist(x, b))[0];
+  return to ? { to, load } : null;
+}
+/** A short to-do list for this turn. Tapping an entry leads there. */
+function ideas(): string {
+  if (view.winners || !view.players[ME].alive || net?.ready) return '';
+  const mine = view.planets.filter(p => p.owner === ME), out: [string, string, string][] = [], b = view.boss;
+  const settler = view.ships.filter(x => x.owner === ME && x.type === 'freighter').map(x => ({ x, goal: settleGoal(x) })).find(q => q.goal);
+  if (b?.target != null && allied(view, ME, planetById(view, b.target)!.owner ?? -1) && !isCalm(view, ME)) out.push(['babsi', T`Dr. Babsi is coming to you!`, T`Promise her dinner, or get your warships ready.`]);
+  if (settler) out.push([`settle:${settler.x.id}`, T`Settle ${esc(settler.goal!.to.name)}`, T`${esc(tr(settler.x.name))} takes ${settler.goal!.load} colonists there. One tap is enough.`]);
+  const yard = mine.find(p => p.shipyard && !p.building && canPay(p, shipCost({ ship: 'freighter', engine: 'standard', weapon: 'laser' })));
+  if (yard) out.push([`planet:${yard.id}`, T`Build a ship`, T`The shipyard on ${esc(yard.name)} is free. Freighters settle planets, frigates protect them.`]);
+  const dig = mine.filter(p => p.mines < 8 && canPay(p, buildCost('mine', p.mines))).sort((a, c) => a.mines - c.mines)[0];
+  if (dig) out.push([`planet:${dig.id}`, T`Build a mine on ${esc(dig.name)}`, T`Mines bring metal and fuel every turn.`]);
+  const talk = view.planets.find(p => p.uncle && !view.quests.some(q => q.uncle === p.uncle) && visiting(view, ME, p.uncle).length);
+  if (talk) out.push([`visit:${talk.uncle}`, T`Talk to ${esc(UNCLES[talk.uncle!].name)}`, T`He has quests, and helpers you can hire.`]);
+  const scout = view.ships.find(x => x.owner === ME && x.type === 'scout' && x.dest === null && x.at !== null && !planetById(view, x.at)!.uncle);
+  if (scout && !talk) out.push([`ship:${scout.id}`, T`Visit an uncle`, T`Send your Scout to one of the portraits on the map. Uncles have quests and helpers.`]);
+  const weak = view.planets.filter(p => p.owner !== null && !allied(view, ME, p.owner) && p.defense >= 0 && p.defense < 3 && p.colonists >= 0).sort((a, c) => a.colonists - c.colonists)[0];
+  if (weak && view.turn > 5) out.push([`planet:${weak.id}`, T`Attack ${esc(weak.name)}`, T`It belongs to ${esc(view.players[weak.owner!].name)} and is weakly defended.`]);
+  return `<h2>${T`What now?`}</h2>${out.length ? `<div class="list">${out.slice(0, 5).map(([a, t, d]) => `<button class="item idea" data-a="${a}"><span>${t}<small>${d}</small></span><span aria-hidden="true">›</span></button>`).join('')}</div>` : ''}<p class="soft">${out.length ? T`When you are done, press End turn.` : T`Everything is busy. Press End turn.`}</p>`;
+}
+/** His two helpers, with price or resting time. */
+function helpersHtml(u: UncleId): string {
+  const here = visiting(view, ME, u).length > 0;
+  return `<h3>${T`Helpers for hire`}</h3><div class="list">${HELPER_IDS.filter(id => HELPERS[id].uncle === u).map(id => {
+    const h = HELPERS[id], rest = restsUntil(view, id, ME), busy = helping(view, id, ME) && (id === 'scoop' || id === 'inky');
+    return `<button class="item helper" data-a="hire:${id}" ${!here || rest || view.players[ME].credits < h.cost ? 'disabled' : ''}><img class="px" src="${helperSprite(id, h.color)}" alt=""><span>${h.name}<small>${tr(h.skill)}</small>${rest ? `<small>"${tr(h.line)}"</small>` : ''}<small>${rest ? busy ? T`Working for you. Back in turn ${rest}.` : T`Resting until turn ${rest}` : T`${h.cost} credits`}</small></span></button>`;
+  }).join('')}</div>${here ? '' : `<p class="soft">${T`You can hire them when one of your ships is here.`}</p>`}`;
 }
 function planetPanel(p: Planet): string {
   const orbit = view.ships.filter(x => x.at === p.id), mine = orbit.filter(x => x.owner === ME);
-  const ships = orbit.length ? `<h3>In orbit</h3><div class="list">${orbit.map(shipRow).join('')}</div>` : '';
+  const ships = orbit.length ? `<h3>${T`In orbit`}</h3><div class="list">${orbit.map(shipRow).join('')}</div>` : '';
   if (p.uncle) {
-    const u = UNCLES[p.uncle];
-    return `<div class="row face">${portrait(p.uncle)}<div><h2>${esc(p.name)}</h2><p>${esc(u.name)}</p><p class="soft">${esc(u.title)}</p></div></div>
-    ${mine.length ? `<button class="hot" data-a="visit:${p.uncle}">Talk to ${esc(u.name)}</button>` : '<p>Send any ship here to meet him, get quests and refuel for free.</p>'}${ships}`;
+    const u = UNCLES[p.uncle], q = view.quests.find(q => q.uncle === p.uncle)?.quest ?? u.quests.findIndex((_, k) => !view.completed[ME].includes(`${u.id}:${k}`));
+    return `<div class="row face">${portrait(p.uncle)}<div><h2>${esc(u.name)}</h2><p class="soft">${esc(tr(u.title))}</p><p class="soft">${esc(p.name)}</p></div></div>
+    <p>${esc(tr(line(p.uncle)))}</p>${mine.length ? `<button class="hot" data-a="visit:${p.uncle}">${T`Talk to ${esc(u.name)}`}</button>` : ''}
+    ${q >= 0 ? `<div class="quest"><h3>${esc(tr(u.quests[q].title))}</h3><p>${esc(tr(u.quests[q].brief))}</p>${mine.length ? '' : `<p class="soft">${T`Send any ship here to accept. It is refueled for free.`}</p>`}</div>` : ''}${helpersHtml(p.uncle)}${ships}`;
   }
   const head = `<div><h2>${esc(p.name)}</h2>${owner(p.owner)}</div>`;
-  const rich = `<p class="soft">Each mine digs ${METALS.filter(m => p.rates[m]).map(m => `${p.rates[m]} ${m}`).join(', ')} and ${p.fuelRate} fuel per turn.</p>`;
-  if (p.owner !== ME) return `${head}<div class="facts">${p.owner === null ? fact(p.colonists, 'Natives') : fact(known(p.colonists), 'Colonists') + fact(known(p.defense), 'Defense') + fact(known(p.mines), 'Mines')}</div>${rich}
-    <p>${p.owner === null ? p.colonists ? `Natives live here. Land more than ${Math.floor(p.colonists / 2)} colonists to win them over. A planet counts for victory from ${MIN_COLONY} colonists.` : `Nobody lives here. Land colonists to claim it. It counts for victory from ${MIN_COLONY} colonists.` : allied(view, ME, p.owner) ? 'Your ally lives here. Your ships can refuel.' : 'To conquer it, shoot down the defense with warships, then land colonists. You need more than half as many as live there, and extra for each defense level left.'}</p>${ships}`;
+  const rich = `<p class="soft">${T`Each mine digs ${METALS.filter(m => p.rates[m]).map(m => `${p.rates[m]} ${tr(m)}`).join(', ')} and ${p.fuelRate} fuel per turn.`}</p>`;
+  if (p.owner !== ME) return `${head}<div class="facts">${p.owner === null ? fact(p.colonists, T`Natives`) : fact(known(p.colonists), T`Colonists`) + fact(known(p.defense), T`Defense`) + fact(known(p.mines), T`Mines`)}</div>${rich}
+    <p>${p.owner === null ? p.colonists ? T`Natives live here. Land more than ${Math.floor(p.colonists / 2)} colonists to win them over. A planet counts for victory from ${MIN_COLONY} colonists.` : T`Nobody lives here. Land colonists to claim it. It counts for victory from ${MIN_COLONY} colonists.` : allied(view, ME, p.owner) ? T`Your ally lives here. Your ships can refuel.` : T`To conquer it, shoot down the defense with warships, then land colonists. You need more than half as many as live there, and extra for each defense level left.`}</p>${ships}`;
   const build = (kind: BuildKind, label: string, level: number, max: number) => {
     const c = buildCost(kind, level), full = level >= max;
-    return `<button class="item" data-a="build:${p.id}:${kind}" ${full || !canPay(p, c) ? 'disabled' : ''}><span>${label}<small>${full ? 'Done' : price(c)}</small></span><b>${kind === 'shipyard' ? '' : `${level}/${max}`}</b></button>`;
+    return `<button class="item" data-a="build:${p.id}:${kind}" ${full || !canPay(p, c) ? 'disabled' : ''}><span>${label}<small>${full ? T`Done` : price(c)}</small></span><b>${kind === 'shipyard' ? '' : `${level}/${max}`}</b></button>`;
   };
-  const yard = p.shipyard ? `<h3>Shipyard</h3>${p.building ? `<p>${SHIPS[p.building.ship].label} launches at the end of this turn.</p>` : `<div class="list">${SHIP_TYPES.map(t => {
+  const yard = p.shipyard ? `<h3>${T`Shipyard`}</h3>${p.building ? `<p>${T`${tr(SHIPS[p.building.ship].label)} launches at the end of this turn.`}</p>` : `<div class="list">${SHIP_TYPES.map(t => {
     const c = shipCost({ ship: t, engine: 'standard', weapon: 'laser' });
-    return `<button class="item" data-a="design:${p.id}:${t}"><span>${SHIPS[t].label}<small>${SHIPS[t].blurb}</small><small>from ${price(c)}</small></span><span aria-hidden="true">›</span></button>`;
+    return `<button class="item" data-a="design:${p.id}:${t}"><span>${tr(SHIPS[t].label)}<small>${tr(SHIPS[t].blurb)}</small><small>${T`from ${price(c)}`}</small></span><span aria-hidden="true">›</span></button>`;
   }).join('')}</div>`}` : '';
   const war = mine.filter(x => SHIPS[x.type].attack > 0 && x.type !== 'scout');
-  return `${head}<div class="facts">${metalFacts(p.metals)}${fact(Math.floor(p.fuel), 'Fuel')}${fact(p.colonists, 'Colonists')}${fact(p.defense, 'Defense')}</div>${rich}<p class="soft">Taxes: ${income(p)} credits per turn. Fewer colonists pay less.</p>${ships}
-  ${war.length > 1 ? `<button data-a="fleet:${p.id}">Send all ${war.length} warships</button>` : ''}
-  <h3>Build</h3><div class="list">${build('mine', 'Mine', p.mines, MAX_MINES)}${build('defense', 'Defense', p.defense, MAX_DEFENSE)}${p.shipyard ? '' : build('shipyard', 'Shipyard', 0, 1)}</div>${yard}`;
+  return `${head}<div class="facts">${metalFacts(p.metals)}${fact(Math.floor(p.fuel), T`Fuel`)}${fact(p.colonists, T`Colonists`)}${fact(p.defense, T`Defense`)}</div>${rich}<p class="soft">${T`Taxes: ${income(p)} credits per turn. Fewer colonists pay less.`}</p>${ships}
+  ${war.length > 1 ? `<button data-a="fleet:${p.id}">${T`Send all ${war.length} warships`}</button>` : ''}
+  <h3>${T`Build`}</h3><div class="list">${build('mine', T`Mine`, p.mines, MAX_MINES)}${build('defense', T`Defense`, p.defense, MAX_DEFENSE)}${p.shipyard ? '' : build('shipyard', T`Shipyard`, 0, 1)}</div>${yard}`;
 }
-const parts = (x: Ship) => `${ENGINES[x.engine].label} engine${SHIPS[x.type].attack ? `, ${WEAPONS[x.weapon].label}. ${WEAPONS[x.weapon].blurb}` : ''}`;
+const parts = (x: Ship) => T`Engine: ${tr(ENGINES[x.engine].label)}` + (SHIPS[x.type].attack ? `, ${tr(WEAPONS[x.weapon].label)}. ${tr(WEAPONS[x.weapon].blurb)}` : '');
 /** Tells the player what to expect at an enemy or native planet. */
 function forecast(x: Ship, p: Planet): string {
   if (p.uncle || (p.owner !== null && allied(view, ME, p.owner))) return '';
   const out: string[] = [], unknown = p.colonists < 0;
-  if (unknown) out.push('We cannot see this planet well. Send a Scout first to learn its defense.');
+  if (unknown) out.push(T`We cannot see this planet well. Send a Scout first to learn its defense.`);
   else {
-    if (p.defense > 0) out.push(`Defense level ${p.defense} will shoot at your ships${SHIPS[x.type].attack ? '' : ', and this one has no guns'}.`);
+    if (p.defense > 0) out.push(SHIPS[x.type].attack ? T`Defense level ${p.defense} will shoot at your ships.` : T`Defense level ${p.defense} will shoot at your ships, and this one has no guns.`);
     if (x.colonists) {
       const all = view.ships.filter(y => y.owner === ME && y.land && (y.dest === p.id || (y.at === p.id && y.dest === null))).reduce((n, y) => n + y.colonists, 0) || x.colonists, need = troopsNeeded(p);
-      if (p.colonists > 0) out.push(all >= need ? `${all} colonists should be enough to take it (needs ${need}).` : `Not enough colonists: you send ${all}, it takes ${need}.`);
+      if (p.colonists > 0) out.push(all >= need ? T`${all} colonists should be enough to take it (needs ${need}).` : T`Not enough colonists: you send ${all}, it takes ${need}.`);
     }
   }
   return out.length ? `<p class="note">${out.join(' ')}</p>` : '';
 }
 function shipPanel(x: Ship): string {
   const c = SHIPS[x.type], p = x.at === null ? undefined : planetById(view, x.at), to = x.dest === null ? undefined : planetById(view, x.dest);
-  const head = `<div><h2>${esc(x.name)}</h2>${owner(x.owner)}</div>`;
-  const hull = fact(`${Math.ceil(x.hp)}/${c.hull}`, 'Hull') + fact(c.attack, 'Attack');
-  if (x.owner !== ME) return `${head}<div class="facts">${hull}${fact(Math.round(speedOf(x)), 'Speed')}</div><p class="soft">${parts(x)}</p>`;
-  const free = c.cargo - cargoUsed(x), home = p?.owner === ME ? p : undefined;
+  const head = `<div><h2>${esc(tr(x.name))}</h2>${owner(x.owner)}</div>`;
+  const hull = fact(`${Math.ceil(x.hp)}/${c.hull}`, T`Hull`) + fact(c.attack, T`Attack`);
+  if (x.owner !== ME) return `${head}<div class="facts">${hull}${fact(Math.round(speedOf(x)), T`Speed`)}</div><p class="soft">${parts(x)}</p>`;
+  const goal = settleGoal(x), free = c.cargo - cargoUsed(x), home = p?.owner === ME ? p : undefined;
   const cargo = (what: 'colonists' | Metal) => {
     const has = what === 'colonists' ? x.colonists : x.metals[what], stock = !home ? 0 : what === 'colonists' ? home.colonists - 10 : home.metals[what];
-    const max = Math.max(0, Math.min(free, stock)), b = (n: number, t: string) => `<button class="${t.toLowerCase()}" data-a="cargo:${x.id}:${what}:${n}" ${n === 0 ? 'disabled' : ''}>${t}</button>`;
-    return `<div><p>${what[0].toUpperCase() + what.slice(1)}: ${has}${home ? ` <span class="soft">(${Math.max(0, stock)} here)</span>` : ''}</p>${home ? `<div class="row">${b(Math.min(max, 20), '+20')}${b(max, 'Fill')}${b(-has, 'Unload')}</div>` : ''}</div>`;
+    const max = Math.max(0, Math.min(free, stock)), b = (n: number, t: string, cls = '') => `<button class="${cls}" data-a="cargo:${x.id}:${what}:${n}" ${n === 0 ? 'disabled' : ''}>${t}</button>`;
+    return `<div><p>${what === 'colonists' ? T`Colonists` : cap(tr(what))}: ${has}${home ? ` <span class="soft">${T`(${Math.max(0, stock)} here)`}</span>` : ''}</p>${home ? `<div class="row">${b(Math.min(max, 20), '+20')}${b(max, T`Fill`, 'fill')}${b(-has, T`Unload`)}</div>` : ''}</div>`;
   };
-  return `${head}<div class="facts">${hull}${fact(`${Math.floor(x.fuel)}/${c.tank}`, 'Fuel')}${fact(`${cargoUsed(x)}/${c.cargo}`, 'Cargo')}${fact(Math.round(speedOf(x)), 'Speed')}</div><p class="soft">${parts(x)}</p>
-  ${to ? `<p>Flying to <b>${esc(to.name)}</b>, arrives in ${turnsNeeded(x, to)} turn${turnsNeeded(x, to) === 1 ? '' : 's'}.</p>${to.uncle || !x.colonists ? '' : `<label class="row"><input type="checkbox" id="land" data-a="land:${x.id}" ${x.land ? 'checked' : ''}> Land colonists on arrival</label>`}` : `<p>${p ? `In orbit of <b>${esc(p.name)}</b>` : 'Drifting in space'}</p>`}
+  return `${head}<div class="facts">${hull}${fact(`${Math.floor(x.fuel)}/${c.tank}`, T`Fuel`)}${fact(`${cargoUsed(x)}/${c.cargo}`, T`Cargo`)}${fact(Math.round(speedOf(x)), T`Speed`)}</div><p class="soft">${parts(x)}</p>
+  ${to ? `<p>${turnsNeeded(x, to) === 1 ? T`Flying to <b>${esc(to.name)}</b>, arrives next turn.` : T`Flying to <b>${esc(to.name)}</b>, arrives in ${turnsNeeded(x, to)} turns.`}</p>${to.uncle || !x.colonists ? '' : `<label class="row"><input type="checkbox" id="land" data-a="land:${x.id}" ${x.land ? 'checked' : ''}> ${T`Land colonists on arrival`}</label>`}` : `<p>${p ? T`In orbit of <b>${esc(p.name)}</b>` : T`Drifting in space`}</p>`}
   ${to ? forecast(x, to) : p ? forecast(x, p) : ''}
-  <button class="hot" data-a="aim:${x.id}">${to ? 'Change destination' : 'Send somewhere'}</button>
-  ${to ? `<button data-a="stop:${x.id}">Stop</button>` : ''}
-  ${p && !p.uncle && p.owner !== ME && x.colonists && !to ? `<button data-a="landhere:${x.id}" ${x.land ? 'disabled' : ''}>${x.land ? 'Landing this turn' : 'Land colonists here'}</button>` : ''}
-  ${p?.uncle ? `<button data-a="visit:${p.uncle}">Talk to ${esc(UNCLES[p.uncle].name)}</button>` : ''}
-  <h3>Cargo</h3>${home || cargoUsed(x) ? (['colonists', ...METALS] as const).map(cargo).join('') : '<p>Empty</p>'}${home ? '' : '<p class="soft">Load and unload at your own planets.</p>'}`;
+  ${goal ? `<button class="hot" data-a="settle:${x.id}">${T`Settle ${esc(goal.to.name)} with ${goal.load} colonists`}</button>` : ''}
+  <button class="hot" data-a="aim:${x.id}">${to ? T`Change destination` : T`Send somewhere`}</button>
+  ${to ? `<button data-a="stop:${x.id}">${T`Stop`}</button>` : ''}
+  ${p && !p.uncle && p.owner !== ME && x.colonists && !to ? `<button data-a="landhere:${x.id}" ${x.land ? 'disabled' : ''}>${x.land ? T`Landing this turn` : T`Land colonists here`}</button>` : ''}
+  ${p?.uncle ? `<button data-a="visit:${p.uncle}">${T`Talk to ${esc(UNCLES[p.uncle].name)}`}</button>` : ''}
+  <h3>${T`Cargo`}</h3>${home || cargoUsed(x) ? (['colonists', ...METALS] as const).map(cargo).join('') : `<p>${T`Empty`}</p>`}${home ? '' : `<p class="soft">${T`Load and unload at your own planets.`}</p>`}`;
 }
 
 /* ---------- pop-ups ---------- */
@@ -210,47 +261,64 @@ function popup(...html: string[]) { queue.push(...html); if (!dlg.open) next(); 
 function next() {
   const html = queue.shift();
   if (html === undefined) { if (dlg.open) dlg.close(); return; }
-  dlg.innerHTML = html; if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0;
+  show(html); if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0;
 }
+/** Every pop-up has the same X in the corner. */
+function show(html: string) { dlg.innerHTML = `<button class="x" data-a="next" aria-label="${T`Close`}">✕</button>${html}`; }
+// A tap next to the pop-up closes it, too.
+dlg.addEventListener('click', e => { if (e.target === dlg) next(); });
 dlg.addEventListener('cancel', e => { e.preventDefault(); next(); });
-const okBtn = (t = 'Close') => `<button class="hot" data-a="next">${t}</button>`;
+const okBtn = (t = T`Close`) => `<button class="hot" data-a="next">${t}</button>`;
 const line = (u: UncleId) => { const g = UNCLES[u].greetings; return g[(view.turn + u.length) % g.length]; };
-function uncleSays(u: UncleId, text: string, extra = '', button = 'Okay') {
-  return `<div class="uncle">${portrait(u)}<div class="pad"><h2>${esc(UNCLES[u].name)}</h2><p class="say">${esc(text)}</p>${extra}${okBtn(button)}</div></div>`;
+function uncleSays(u: CastId, text: string, extra = '', button = T`Okay`) {
+  return `<div class="uncle">${portrait(u)}<div class="pad"><h2>${esc(CAST[u].name)}</h2><p class="say">${esc(tr(text))}</p>${extra}${okBtn(button)}</div></div>`;
 }
 function visitHtml(u: UncleId, text = line(u)): string {
   const def = UNCLES[u], active = view.quests.find(q => q.uncle === u);
-  const reward = (i: number) => { const r = def.quests[i].reward; return [r.credits && `${r.credits} credits`, r.ship && `a ${SHIPS[r.ship].label}`].filter(Boolean).join(' and '); };
+  const reward = (i: number) => { const r = def.quests[i].reward; return [r.credits && T`${r.credits} credits`, r.ship && tr(`a ${SHIPS[r.ship].label}`)].filter(Boolean).join(T` and `); };
   const i = active ? active.quest : def.quests.findIndex((_, k) => !view.completed[ME].includes(`${u}:${k}`));
-  if (i < 0) return uncleSays(u, text, '<p>You finished all his quests.</p>');
+  if (i < 0) return uncleSays(u, text, `<p>${T`You finished all his quests.`}</p>${helpersHtml(u)}`);
   const q = def.quests[i];
   const can = q.need.resource === 'credits' ? view.players[ME].credits >= q.need.amount : visiting(view, ME, u).reduce((n, x) => n + x.metals[q.need.resource as Metal], 0) >= q.need.amount;
-  return uncleSays(u, text, `<div class="quest"><h3>${esc(q.title)}</h3><p>${esc(q.brief)}</p><p class="soft">Bring ${q.need.amount} ${q.need.resource}. Reward: ${reward(i)}. ${active ? `${active.deadline - view.turn} turns left.` : `You get ${q.turns} turns.`}</p>
-  ${active ? `<button data-a="deliver:${u}" ${can ? '' : 'disabled'}>${can ? 'Hand it over' : `You still need ${q.need.resource === 'credits' ? 'more credits' : `${q.need.resource} in your cargo hold`}`}</button>` : `<button data-a="accept:${u}:${i}">Accept quest</button>`}</div>`, 'Leave');
+  return uncleSays(u, text, `<div class="quest"><h3>${esc(tr(q.title))}</h3><p>${esc(tr(q.brief))}</p><p class="soft">${T`Bring ${q.need.amount} ${tr(q.need.resource)}. Reward: ${reward(i)}.`} ${active ? T`Turns left: ${active.deadline - view.turn}.` : T`You get ${q.turns} turns.`}</p>
+  ${active ? `<button data-a="deliver:${u}" ${can ? '' : 'disabled'}>${can ? T`Hand it over` : q.need.resource === 'credits' ? T`You still need more credits` : T`You still need ${tr(q.need.resource)} in your cargo hold`}</button>` : `<button data-a="accept:${u}:${i}">${T`Accept quest`}</button>`}</div>${helpersHtml(u)}`, T`Leave`);
 }
 function help() {
-  popup(`<div class="pad"><h2>How to win</h2><p>Own ${winTarget(view)} planets with at least ${MIN_COLONY} colonists each, and hold them for ${HOLD} turns, ${view.teams ? `together with your partner ${esc(view.players[partner(ME)].name)}` : `alone or with one ally (then you need ${winTarget(view, 2)})`}. If nobody manages it by turn ${TURN_LIMIT}, the biggest empire wins.</p>
-  <p><b>Everyone moves at the same time.</b> Give all your orders, then press End turn.</p>
-  <p><b>Colonists</b> claim planets and pay taxes. <b>Mines</b> dig fuel and three metals. Iron makes hulls and buildings, titanium makes weapons, cobalt makes engines.</p>
-  <p>Most planets are only rich in one metal, so haul what you need to your shipyard with a Freighter.</p>
-  <p><b>The uncles</b> live near the middle. Send a ship to visit them for quests. They will also bother you now and then.</p>${okBtn('Start')}</div>`);
+  const goal = view.teams ? T`Own ${winTarget(view)} planets with at least ${MIN_COLONY} colonists each, and hold them for ${HOLD} turns, together with your partner ${esc(view.players[partner(ME)].name)}.`
+    : T`Own ${winTarget(view)} planets with at least ${MIN_COLONY} colonists each, and hold them for ${HOLD} turns, alone or with one ally (then you need ${winTarget(view, 2)}).`;
+  popup(`<div class="pad"><h2>${T`How to win`}</h2><p>${goal} ${T`If nobody manages it by turn ${TURN_LIMIT}, the biggest empire wins.`}</p>
+  <p>${T`<b>Everyone moves at the same time.</b> Give all your orders, then press End turn.`}</p>
+  <p>${T`<b>Colonists</b> claim planets and pay taxes. <b>Mines</b> dig fuel and three metals. Iron makes hulls and buildings, titanium makes weapons, cobalt makes engines.`}</p>
+  <p>${T`Most planets are only rich in one metal, so haul what you need to your shipyard with a Freighter.`}</p>
+  <p>${T`<b>The uncles</b> live near the middle. Send a ship to visit them for quests. They will also bother you now and then.`}</p>
+  <p>${T`<b>Dr. Babsi</b> arrives in turn ${BOSS_FROM}. She loves everybody and nobody can stop her alone. Each turn she visits whoever is winning.`}</p><p>${T`<b>The blue area</b> on the map is what you can see. Outside of it, foreign ships are invisible and foreign planets keep their secrets.`}</p>${okBtn(T`Start`)}</div>`);
+}
+/** Where she is, whom she visits next, and the way to buy some peace. */
+function babsiHtml(text = BABSI.greetings[view.turn % BABSI.greetings.length]): string {
+  const b = view.boss; if (!b) return uncleSays('babsi', text);
+  const to = b.target === null ? undefined : planetById(view, b.target), calm = isCalm(view, ME), cost = dinnerCost(b.dinners[ME]), mine = to?.owner != null && allied(view, ME, to.owner);
+  return uncleSays('babsi', text, `<div class="facts">${fact(`${Math.ceil(b.hp)}/${b.max}`, T`Hull`)}${fact('+' + Math.round(b.max * BOSS_HEAL), T`Potion per turn`)}</div>
+  ${to ? `<p>${T`Next visit: <b>${esc(to.name)}</b>`} ${owner(to.owner)}</p>` : `<p>${T`She is having coffee and visits nobody right now.`}</p>`}
+  ${mine && !calm ? `<p class="note">${T`She is coming to you! 4 of 10 colonists there have to stay in bed, and half of the defense is switched off.`}</p>` : ''}
+  <p class="soft">${T`Where she is, nobody fights each other. All warships there shoot at her. Torpedoes work best. Whoever hurts her the most gets her strongest potion.`}</p>
+  ${calm ? `<p>${T`You are invited to dinner. She leaves you alone for now.`}</p>` : `<button data-a="dinner" ${view.players[ME].credits < cost || !view.players[ME].alive ? 'disabled' : ''}>${T`Promise to come to dinner (${cost} credits)`}</button><p class="soft">${T`Then she visits somebody else for ${DINNER_TURNS} turns. Every dinner costs more than the last one.`}</p>`}`, T`Leave`);
 }
 function designHtml(planet: number): string {
   const p = planetById(view, planet)!, d = design!, h = SHIPS[d.ship], c = shipCost(d), test = { type: d.ship, engine: d.engine, weapon: d.weapon } as Ship;
-  const choice = (kind: 'engine' | 'weapon', id: string, label: string, blurb: string) => `<button class="item ${d[kind] === id ? 'on' : ''}" aria-pressed="${d[kind] === id}" data-a="part:${planet}:${kind}:${id}"><span>${label}<small>${blurb}</small></span></button>`;
+  const choice = (kind: 'engine' | 'weapon', id: string, label: string, blurb: string) => `<button class="item ${d[kind] === id ? 'on' : ''}" aria-pressed="${d[kind] === id}" data-a="part:${planet}:${kind}:${id}"><span>${tr(label)}<small>${tr(blurb)}</small></span></button>`;
   const lack = c.credits > view.players[ME].credits ? 'credits' : METALS.find(m => p.metals[m] < c[m]);
-  return `<div class="pad"><h2>${h.label}</h2><p>${h.blurb}</p><div class="facts">${fact(h.hull, 'Hull')}${fact(h.attack, 'Attack')}${fact(h.cargo, 'Cargo')}${fact(Math.round(speedOf(test)), 'Speed')}${fact(Math.floor(h.tank * 10 / burnOf(test)), 'Range')}</div>
-  <h3>Engine</h3><div class="list">${(Object.keys(ENGINES) as EngineType[]).map(e => choice('engine', e, ENGINES[e].label, ENGINES[e].blurb)).join('')}</div>
-  ${h.attack ? `<h3>Weapon</h3><div class="list">${(Object.keys(WEAPONS) as WeaponType[]).map(w => choice('weapon', w, WEAPONS[w].label, WEAPONS[w].blurb)).join('')}</div>` : ''}
-  <p>Price: ${price(c)}</p><button class="hot" data-a="yard:${planet}" ${lack ? 'disabled' : ''}>${lack ? `Not enough ${lack}` : 'Build it'}</button><button data-a="next">Back</button></div>`;
+  return `<div class="pad"><h2>${tr(h.label)}</h2><p>${tr(h.blurb)}</p><div class="facts">${fact(h.hull, T`Hull`)}${fact(h.attack, T`Attack`)}${fact(h.cargo, T`Cargo`)}${fact(Math.round(speedOf(test)), T`Speed`)}${fact(Math.floor(h.tank * 10 / burnOf(test)), T`Range`)}</div>
+  <h3>${T`Engine`}</h3><div class="list">${(Object.keys(ENGINES) as EngineType[]).map(e => choice('engine', e, ENGINES[e].label, ENGINES[e].blurb)).join('')}</div>
+  ${h.attack ? `<h3>${T`Weapon`}</h3><div class="list">${(Object.keys(WEAPONS) as WeaponType[]).map(w => choice('weapon', w, WEAPONS[w].label, WEAPONS[w].blurb)).join('')}</div>` : ''}
+  <p>${T`Price: ${price(c)}`}</p><button class="hot" data-a="yard:${planet}" ${lack ? 'disabled' : ''}>${lack ? T`Not enough ${tr(lack)}` : T`Build it`}</button><button data-a="next">${T`Back`}</button></div>`;
 }
 function playersPop() {
   const target = view.players.map(p => {
     const mine = view.pledges[ME].includes(p.id), theirs = view.pledges[p.id].includes(ME);
-    const label = mine && theirs ? 'End alliance' : theirs ? 'Accept alliance' : mine ? 'Withdraw offer' : 'Offer alliance';
-    return `<div class="row" style="justify-content:space-between"><div>${owner(p.id)}<p class="soft">${p.alive ? `${view.scores[p.id]} planets that count${mine && theirs ? ', your ally' : ''}` : 'Wiped out'}</p></div>${p.id === ME || !p.alive || view.teams ? '' : `<button data-a="pledge:${p.id}:${mine ? 0 : 1}">${label}</button>`}</div>`;
+    const label = mine && theirs ? T`End alliance` : theirs ? T`Accept alliance` : mine ? T`Withdraw offer` : T`Offer alliance`;
+    return `<div class="row" style="justify-content:space-between"><div>${owner(p.id)}<p class="soft">${p.alive ? T`Planets that count: ${view.scores[p.id]}` + (mine && theirs ? T`, your ally` : '') : T`Wiped out`}</p></div>${p.id === ME || !p.alive || view.teams ? '' : `<button data-a="pledge:${p.id}:${mine ? 0 : 1}">${label}</button>`}</div>`;
   });
-  return `<div class="pad"><h2>Rivals</h2>${target.join('')}<p class="soft">${view.teams ? 'Teams of two are fixed in this game. Partners win together.' : `You can have one ally, from turn ${ALLIES_FROM}.`} Allies share the victory, do not shoot each other and can refuel at each other's planets.</p>${okBtn()}</div>`;
+  return `<div class="pad"><h2>${T`Rivals`}</h2>${target.join('')}<p class="soft">${view.teams ? T`Teams of two are fixed in this game. Partners win together.` : T`You can have one ally, from turn ${ALLIES_FROM}.`} ${T`Allies share the victory, do not shoot each other and can refuel at each other's planets.`}</p>${okBtn()}</div>`;
 }
 
 /* ---------- online ---------- */
@@ -259,18 +327,18 @@ const unread = () => net ? net.chat.filter(m => m.id > net!.read && m.seat !== M
 function netLine(): string {
   if (!net || view.winners) return '';
   const people = net.info.seats.filter(s => s.human && view.players[s.seat].alive), wait = people.filter(s => s.seat === ME ? !net!.ready : !s.ready);
-  return `<p class="wait">${net.ready ? `You are ready. Waiting for ${esc(wait.map(s => s.name).join(', '))}.` : `Your move. ${people.length - wait.length} of ${people.length} ready.`} The turn ends in ${timeLeft(net.info.game.deadline - net.info.now)} at the latest.</p>`;
+  return `<p class="wait">${net.ready ? T`You are ready. Waiting for ${esc(wait.map(s => s.name).join(', '))}.` : T`Your move. ${people.length - wait.length} of ${people.length} ready.`} ${T`The turn ends in ${timeLeft(net.info.game.deadline - net.info.now)} at the latest.`}</p>`;
 }
 async function openOnline(id: string) {
   stopPolling(); clearTimeout(pollTimer);
   try {
     const info = await api<GameInfo>('get', { game: id });
     net = { id, info, ready: info.seats[info.me].ready, chat: info.chat, read: Number(remember('read' + id)) || 0, busy: false };
-    ME = info.me; lesson = null;
-    begin({ base: info.view!, orders: info.orders! });
+    ME = info.me;
+    begin({ base: info.view!, orders: info.orders!, lesson: learned() || info.game.turn > 1 ? null : 0 });
     // Show the paper when a turn has passed since the last visit.
     const last = Number(remember('turn' + id)) || 1;
-    if (info.game.turn > last) report(new Set()); else if (info.game.turn === 1) help();
+    if (info.game.turn > last) report(new Set()); else if (info.game.turn === 1 && learned()) help();
     remember('turn' + id, info.game.turn);
     poll();
   } catch (e) { net = null; toast((e as Error).message); void online(openOnline); }
@@ -295,10 +363,10 @@ async function sync() {
     if (info.view) {
       const before = visits();
       clearTimeout(sendTimer); sendTimer = 0;
-      base = info.view; orders = info.orders!; n.ready = info.seats[ME].ready; aiming = []; rebuild();
-      remember('turn' + n.id, info.game.turn); dropSelection(); render(); report(before);
+      base = info.view; orders = info.orders!; n.ready = info.seats[ME].ready; aiming = []; sel = null; rebuild();
+      remember('turn' + n.id, info.game.turn); render(); report(before);
     } else if (changed || info.game.deadline - info.now < 3_600_000) header();
-    if (info.chat.length && $('#chatlog')) dlg.innerHTML = chatHtml();
+    if (info.chat.length && $('#chatlog')) show(chatHtml());
   } catch (e) { if (e instanceof ApiError && (e.status === 401 || e.status === 404) && net === n) { toast(e.message); net = null; void online(openOnline); } } finally { n.busy = false; }
 }
 /** Sends my orders shortly after the last change. Changing something takes back "ready". */
@@ -316,8 +384,8 @@ function chatHtml(): string {
   const ally = view.players.some(p => p.id !== ME && allied(view, ME, p.id));
   net!.read = net!.chat.at(-1)?.id ?? 0; remember('read' + net!.id, net!.read);
   const typed = document.querySelector<HTMLInputElement>('#say')?.value ?? '', secret = document.querySelector<HTMLInputElement>('#secret')?.checked ?? false;
-  return `<div class="pad"><h2>Chat</h2><div id="chatlog" class="quest">${net!.chat.slice(-60).map(m => `<p><b style="color:${view.players[m.seat].color}">${esc(m.name)}${m.secret ? ' (team only)' : ''}:</b> ${esc(m.body)}</p>`).join('') || '<p class="soft">Nobody has said anything yet.</p>'}</div>
-  <form id="chatf"><input id="say" name="say" maxlength="500" autocomplete="off" aria-label="Message" value="${esc(typed)}">${ally ? `<label class="row"><input type="checkbox" id="secret" ${secret ? 'checked' : ''}> Only for my ally</label>` : ''}<button class="hot">Send</button></form><button data-a="next">Close</button></div>`;
+  return `<div class="pad"><h2>Chat</h2><div id="chatlog" class="quest">${net!.chat.slice(-60).map(m => `<p><b style="color:${view.players[m.seat].color}">${esc(m.name)}${m.secret ? ` ${T`(team only)`}` : ''}:</b> ${esc(m.body)}</p>`).join('') || `<p class="soft">${T`Nobody has said anything yet.`}</p>`}</div>
+  <form id="chatf"><input id="say" name="say" maxlength="500" autocomplete="off" aria-label="${T`Message`}" value="${esc(typed)}">${ally ? `<label class="row"><input type="checkbox" id="secret" ${secret ? 'checked' : ''}> ${T`Only for my ally`}</label>` : ''}<button class="hot">${T`Send`}</button></form><button data-a="next">${T`Close`}</button></div>`;
 }
 document.addEventListener('submit', async e => {
   if ((e.target as Element).id !== 'chatf' || !net) return;
@@ -329,24 +397,22 @@ document.addEventListener('submit', async e => {
 });
 
 const visits = () => new Set(view.ships.filter(x => x.owner === ME && x.at !== null && planetById(view, x.at)!.uncle).map(x => `${x.id}:${x.at}`));
-function dropSelection() { if (sel && !(sel.kind === 'ship' ? shipById(view, sel.id) : planetById(view, sel.id))) sel = null; }
 function endTurn() {
   if (net) { aiming = []; send(!net.ready); render(); return; }
   const before = visits(), full = base!;
   base = resolveTurn(full, full.players.map(p => p.id === ME ? orders : p.alive ? botOrders(viewFor(full, p.id), p.id) : []));
-  orders = []; aiming = []; rebuild(); save(); dropSelection();
+  orders = []; aiming = []; sel = null; rebuild(); save();
   render(); report(before);
 }
 /** Newspaper, uncle visits and the final result. */
 function report(before: Set<string>) {
-  const big = ['conquest', 'victory', 'diplomacy'], news = [...view.news].sort((a, b) => Number(big.includes(b.kind)) - Number(big.includes(a.kind)));
-  popup(`<div class="paper pad"><h2>The Stefan Times</h2><p class="date"><span>Turn ${view.turn}</span><span>Price: one glass of red</span></p><ul>${news.map(n => `<li class="${big.includes(n.kind) ? 'big' : ''}">${esc(n.text)}</li>`).join('') || '<li>No news today.</li>'}</ul>${view.quests.length ? `<p><b>Open quests:</b> ${view.quests.map(q => `${esc(UNCLES[q.uncle].name)}, ${esc(UNCLES[q.uncle].quests[q.quest].title)} (${q.deadline - view.turn} turns left)`).join('; ')}</p>` : ''}${okBtn('Continue')}</div>`);
+  popup(paperHtml(view, ME, okBtn(T`Continue`)));
   for (const n of view.news) if (n.uncle) popup(uncleSays(n.uncle, n.text));
   const met = new Set(view.ships.filter(x => x.owner === ME && x.at !== null && !before.has(`${x.id}:${x.at}`)).map(x => planetById(view, x.at!)!.uncle).filter(Boolean) as UncleId[]);
   for (const u of met) popup(visitHtml(u));
   if (view.winners || (!view.players[ME].alive && (!net || view.news.some(n => n.text.startsWith(view.players[ME].name + ' has been wiped'))))) {
     const won = view.winners?.includes(ME);
-    popup(`<div class="pad"><h2>${won ? 'You won the galaxy!' : view.winners ? 'You lost this one' : 'You have been wiped out'}</h2><p>${view.winners ? esc(view.winners.map(i => view.players[i].name).join(' and ')) + ` won after ${view.turn - 1} turns.` : 'The uncles raise a glass to you.'}</p><button class="hot" data-a="${net ? 'online' : 'restart'}">${net ? 'Back to my games' : 'New game'}</button><button data-a="next">Look at the map</button></div>`);
+    popup(`<div class="pad"><h2>${won ? T`You won the galaxy!` : view.winners ? T`You lost this one` : T`You have been wiped out`}</h2><p>${view.winners ? T`Winner after ${view.turn - 1} turns: ${esc(view.winners.map(i => view.players[i].name).join(T` and `))}` : T`The uncles raise a glass to you.`}</p><button class="hot" data-a="${net ? 'online' : 'restart'}">${net ? T`Back to my games` : T`New game`}</button><button data-a="next">${T`Look at the map`}</button></div>`);
   }
 }
 
@@ -360,6 +426,7 @@ function sendTo(p: Planet) {
   if (ok) { sel = aiming.length === 1 ? { kind: 'ship', id: aiming[0] } : sel; aiming = []; }
   render();
 }
+const menuHtml = () => `<div class="pad"><h2>${T`Menu`}</h2>${langSwitch()}<p class="soft">${net ? `${esc(net.info.game.name)}. ${T`Your orders are saved as you play.`}` : T`Your game saves itself in this browser.`}</p>${net ? `<button data-a="online">${T`My games`}</button>` : ''}<button data-a="help">${T`Rules`}</button><button data-a="restart">${T`Back to start screen`}</button>${okBtn(T`Keep playing`)}</div>`;
 function act(a: string) {
   const [cmd, x, y, z] = a.split(':'), id = Number(x);
   switch (cmd) {
@@ -367,26 +434,36 @@ function act(a: string) {
     case 'online': queue = []; if (dlg.open) dlg.close(); base = null; net = null; clearTimeout(pollTimer); void online(openOnline); return;
     case 'chat': popup(chatHtml()); header(); return;
     case 'learn': return start(1, false, TUTORIAL_SEED, 0);
-    case 'learned': lesson = lesson === STEPS.length - 1 ? null : lesson! + 1; save(); break;
-    case 'quit': lesson = null; save(); break;
+    case 'learned': lesson = lesson === STEPS.length - 1 ? null : lesson! + 1; if (lesson === null) remember('learned', 1); if (!net) save(); break;
+    case 'quit': lesson = null; remember('learned', 1); if (!net) save(); break;
+    case 'ideas': sel = null; aiming = []; break;
     case 'restart': queue = []; dlg.close(); return startScreen();
     case 'next': return next();
-    case 'menu': return popup(`<div class="pad"><h2>Menu</h2><p class="soft">${net ? `${esc(net.info.game.name)}. Your orders are saved as you play.` : 'Your game saves itself in this browser.'}</p>${net ? '<button data-a="online">My games</button>' : ''}<button data-a="help">Rules</button><button data-a="restart">Back to start screen</button>${okBtn('Keep playing')}</div>`);
+    case 'menu': return popup(menuHtml());
+    case 'babsi': return popup(babsiHtml());
+    case 'dinner': if (give({ t: 'dinner' })) show(babsiHtml(BABSI.dinner)); break;
     case 'help': help(); return next();
     case 'players': return popup(playersPop());
-    case 'pledge': give({ t: 'pledge', to: id, on: y === '1' }); dlg.innerHTML = playersPop(); break;
+    case 'pledge': give({ t: 'pledge', to: id, on: y === '1' }); show(playersPop()); break;
     case 'visit': return popup(visitHtml(x as UncleId));
-    case 'accept': if (give({ t: 'acceptQuest', uncle: x as UncleId, quest: Number(y) })) dlg.innerHTML = visitHtml(x as UncleId); break;
+    case 'accept': if (give({ t: 'acceptQuest', uncle: x as UncleId, quest: Number(y) })) show(visitHtml(x as UncleId)); break;
     case 'deliver': {
       const q = view.quests.find(q => q.uncle === x);
-      if (q && give({ t: 'deliverQuest', uncle: x as UncleId })) dlg.innerHTML = visitHtml(x as UncleId, UNCLES[x as UncleId].quests[q.quest].done);
+      if (q && give({ t: 'deliverQuest', uncle: x as UncleId })) show(visitHtml(x as UncleId, UNCLES[x as UncleId].quests[q.quest].done));
       break;
     }
     case 'end': return endTurn();
     case 'undo': orders.pop(); aiming = []; rebuild(); save(); if (sel?.kind === 'ship' && !shipById(view, sel.id)) sel = null; break;
     case 'cancel': aiming = []; break;
     case 'zoom': cam.z = clampZ(cam.z * id); return drawCam();
-    case 'fit': { const m = $('#map'); cam = { x: 600, y: 400, z: Math.min(m.clientWidth / 1200, m.clientHeight / 800) }; return drawCam(); }
+    case 'fit': { const m = $('#map'); cam = { x: view.width / 2, y: view.height / 2, z: Math.min(m.clientWidth / (view.width + 60), m.clientHeight / (view.height + 60)) }; return drawCam(); }
+    case 'planet': sel = { kind: 'planet', id }; aiming = []; showPlanet(planetById(view, id)!); break;
+    case 'settle': {
+      const x2 = shipById(view, id), goal = x2 && settleGoal(x2); if (!goal) break;
+      if (give({ t: 'transfer', ship: id, metals: {}, colonists: goal.load }) && give({ t: 'move', ship: id, dest: goal.to.id, land: true })) toast(T`${tr(x2.name)} is on its way to ${goal.to.name}.`);
+      sel = null; break;
+    }
+    case 'hire': if (give({ t: 'hire', who: x as HelperId })) { toast(`${HELPERS[x as HelperId].name}: ${tr(HELPERS[x as HelperId].line)}`); if (dlg.open) show(visitHtml(HELPERS[x as HelperId].uncle)); } break;
     case 'ship': sel = { kind: 'ship', id }; aiming = []; break;
     case 'aim': aiming = [id]; break;
     case 'fleet': aiming = view.ships.filter(s => s.at === id && s.owner === ME && SHIPS[s.type].attack > 0 && s.type !== 'scout').map(s => s.id); break;
@@ -396,10 +473,10 @@ function act(a: string) {
     case 'cargo': give({ t: 'transfer', ship: id, metals: y === 'colonists' ? {} : { [y]: Number(z) }, colonists: y === 'colonists' ? Number(z) : 0 }); break;
     case 'build': give({ t: 'build', planet: id, kind: y as BuildKind }); break;
     case 'design': design = { ship: y as ShipType, engine: 'standard', weapon: 'laser' }; return popup(designHtml(id));
-    case 'part': design = { ...design!, [y]: z }; dlg.innerHTML = designHtml(id); return;
+    case 'part': design = { ...design!, [y]: z }; show(designHtml(id)); return;
     case 'yard': if (give({ t: 'ship', planet: id, ...design! })) next(); break;
   }
-  if (base) { const side = $('aside').scrollTop; render(); $('aside').scrollTop = ['ship', 'aim'].includes(cmd) ? 0 : side; blinkEl?.scrollIntoView({ block: 'nearest' }); blinkEl = null; }
+  if (base) { const side = $('aside').scrollTop; render(); $('aside').scrollTop = ['ship', 'aim', 'ideas', 'planet', 'settle'].includes(cmd) ? 0 : side; blinkEl?.scrollIntoView({ block: 'nearest' }); blinkEl = null; }
 }
 document.addEventListener('click', e => { const b = (e.target as Element).closest<HTMLElement>('[data-a]'); if (b && !(b as HTMLButtonElement).disabled) act(b.dataset.a!); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && aiming.length && !dlg.open) act('cancel'); });
@@ -425,12 +502,21 @@ function mapInput() {
   m.addEventListener('wheel', e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); }, { passive: false });
 }
 function tapMap(at: { x: number; y: number }) {
+  const b = view.boss;
+  if (b && !aiming.length && Math.hypot(b.x - at.x, b.y - 46 - at.y) < 24) return act('babsi');
   const reach = Math.max(26, 24 / cam.z), near = <T extends { x: number; y: number }>(l: T[]) => l.filter(o => dist(o, at) < reach).sort((a, b) => dist(a, at) - dist(b, at))[0];
   const p = near(view.planets), x = near(view.ships.filter(s => s.at === null));
   if (aiming.length) { if (p) sendTo(p); return; }
   sel = x && (!p || dist(x, at) < dist(p, at)) ? { kind: 'ship', id: x.id } : p ? { kind: 'planet', id: p.id } : null;
   render(); $('aside').scrollTop = 0; blinkEl?.scrollIntoView({ block: 'nearest' }); blinkEl = null;
 }
+document.addEventListener('click', e => {
+  const l = (e.target as Element).closest<HTMLElement>('[data-lang]')?.dataset.lang as Lang | undefined; if (!l || l === lang) return;
+  setLang(l);
+  if (base && document.querySelector('#map')) { if (dlg.open) show(menuHtml()); render(); }
+  else if (document.querySelector('#sky')) startScreen(); else redrawOnline();
+  document.querySelector<HTMLElement>(`[data-lang=${l}]`)?.focus();
+});
 addEventListener('hashchange', () => { if (invited()) act('online'); });
 const saved = !ONLINE && hot?.data?.base?.version === 3 ? hot.data as Saved : null;
 if (invited()) void online(openOnline); else if (saved) begin(saved); else startScreen();

@@ -1,5 +1,8 @@
 // The whole backend: accounts, games, turns and chat, in one Durable Object with its own SQLite database.
 import { DurableObject } from 'cloudflare:workers';
+import { GAME } from '../src/content/name.ts';
+import { translate } from '../src/content/i18n.ts';
+import type { Lang } from '../src/content/i18n.ts';
 import { botOrders } from '../src/engine/ai.ts';
 import { allied, applyOrder, clone, newGame, resolveTurn, viewFor } from '../src/engine/engine.ts';
 import type { GameState, Order } from '../src/engine/types.ts';
@@ -11,7 +14,7 @@ const HOURS = [1, 12, 24, 48];
 const BOTS = ['Admiral Noodle', 'Baroness Volt', 'The Beige Empire', 'Captain Rhubarb', 'Grumpf & Sons', 'Doctor Pudding'];
 class Oops extends Error { constructor(message: string, readonly status = 400) { super(message); } }
 
-type User = { id: string; email: string; name: string; salt: string; hash: string; verified: number };
+type User = { id: string; email: string; name: string; salt: string; hash: string; verified: number; lang: Lang };
 type Game = { id: string; code: string; name: string; host: string; status: 'lobby' | 'active' | 'done'; teams: number; hours: number; turn: number; deadline: number; state: string | null };
 type Seat = { game: string; seat: number; user: string | null; name: string; ready: number; orders: string | null; seen: number; reminded: number };
 type Body = Record<string, unknown>;
@@ -31,6 +34,8 @@ export class Galaxy extends DurableObject<Env> {
       create index if not exists seats_user on seats(user);
       create table if not exists messages(id integer primary key autoincrement, game text not null, seat integer not null, name text not null, body text not null, readers text, at integer not null);
       create index if not exists messages_game on messages(game, id);`);
+    // Added later, so databases from before need the extra column.
+    if (!this.all<{ name: string }>('pragma table_info(users)').some(c => c.name === 'lang')) this.sql.exec("alter table users add column lang text not null default 'en'");
   }
   private all<T>(q: string, ...args: SqlStorageValue[]) { return this.sql.exec(q, ...args).toArray() as unknown as T[]; }
   private one<T>(q: string, ...args: SqlStorageValue[]) { return this.all<T>(q, ...args)[0] as T | undefined; }
@@ -58,6 +63,7 @@ export class Galaxy extends DurableObject<Env> {
       case 'usecode': return this.useCode(b, ip);
     }
     const me = await this.user(bearer);
+    if ((b.lang === 'de' || b.lang === 'en') && b.lang !== me.lang) this.sql.exec('update users set lang=? where id=?', b.lang, me.id);
     switch (action) {
       case 'logout': this.sql.exec('delete from sessions where token=?', await sha(bearer)); return {};
       case 'me': return { name: me.name, email: me.email, games: this.myGames(me) };
@@ -110,8 +116,8 @@ export class Galaxy extends DurableObject<Env> {
     const salt = token(16), hash = await hashPassword(password, salt), old = this.one<User>('select * from users where email=?', email);
     if (old?.verified) throw new Oops('This email already has an account. Please log in.');
     // Until sending email is set up, accounts work right away.
-    const u: User = { id: old?.id ?? token(12), email, name, salt, hash, verified: this.mailReady ? 0 : 1 };
-    this.sql.exec('insert into users values(?,?,?,?,?,?,?) on conflict(email) do update set name=excluded.name, salt=excluded.salt, hash=excluded.hash, verified=excluded.verified', u.id, email, name, salt, hash, u.verified, Date.now());
+    const u: User = { id: old?.id ?? token(12), email, name, salt, hash, verified: this.mailReady ? 0 : 1, lang: b.lang === 'de' ? 'de' : 'en' };
+    this.sql.exec('insert into users(id,email,name,salt,hash,verified,created,lang) values(?,?,?,?,?,?,?,?) on conflict(email) do update set name=excluded.name, salt=excluded.salt, hash=excluded.hash, verified=excluded.verified, lang=excluded.lang', u.id, email, name, salt, hash, u.verified, Date.now(), u.lang);
     if (u.verified) return this.session(u);
     await this.mailCode(email, 'signup');
     return { codeSent: true };
@@ -128,7 +134,8 @@ export class Galaxy extends DurableObject<Env> {
   private async mailCode(email: string, kind: 'signup' | 'login') {
     const code = sixDigits();
     this.sql.exec('insert or replace into codes values(?,?,?,?,0)', email, kind, await sha(email + code), Date.now() + 15 * MIN);
-    await this.mail(email, `${code} is your code`, `Your code for Uncles of the galaxy is ${code}\n\nIt works for 15 minutes. If you did not ask for it, you can ignore this email.`);
+    const lang = this.one<User>('select lang from users where email=?', email)?.lang ?? 'en';
+    await this.mail(lang, email, `${code} is your code`, `Your code for ${GAME} is ${code}\n\nIt works for 15 minutes. If you did not ask for it, you can ignore this email.`);
   }
   private async sendCode(b: Body, ip: string) {
     const email = this.email(b.email);
@@ -152,11 +159,11 @@ export class Galaxy extends DurableObject<Env> {
     }
     return this.session(this.one<User>('select * from users where email=?', email)!);
   }
-  private async mail(to: string, subject: string, text: string) {
+  private async mail(lang: Lang, to: string, subject: string, text: string) {
     if (!this.mailReady) return;
     const r = await fetch(this.env.RESEND_URL ?? 'https://api.resend.com/emails', {
       method: 'POST', headers: { authorization: `Bearer ${this.env.RESEND_API_KEY}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ from: this.env.MAIL_FROM, to, subject, text }),
+      body: JSON.stringify({ from: this.env.MAIL_FROM, to, subject: translate(lang, subject), text: text.split('\n\n').map(p => translate(lang, p)).join('\n\n') }),
     });
     if (!r.ok) { console.error('mail failed', r.status, await r.text()); throw new Oops('The email could not be sent. Please try again later.', 502); }
   }
@@ -289,9 +296,9 @@ export class Galaxy extends DurableObject<Env> {
   /** Mails everybody in the game who is not looking at it right now. */
   private tellAll(id: string, subject: string, text: string, state?: GameState) {
     if (!this.mailReady) return;
-    const people = this.all<{ email: string; seat: number }>('select u.email, s.seat from seats s join users u on u.id=s.user where s.game=? and s.seen<?', id, Date.now() - 10 * MIN);
+    const people = this.all<{ email: string; seat: number; lang: Lang }>('select u.email, u.lang, s.seat from seats s join users u on u.id=s.user where s.game=? and s.seen<?', id, Date.now() - 10 * MIN);
     for (const p of people) if (!state || state.players[p.seat].alive)
-      this.ctx.waitUntil(this.mail(p.email, subject, `${text}\n\nPlay here: ${this.env.SITE_URL}`).catch(() => {}));
+      this.ctx.waitUntil(this.mail(p.lang, p.email, subject, `${text}\n\nPlay here: ${this.env.SITE_URL}`).catch(() => {}));
   }
   /** Sets the alarm to the next deadline or reminder. */
   private async plan() {
@@ -303,9 +310,9 @@ export class Galaxy extends DurableObject<Env> {
     for (const g of this.all<Game>("select * from games where status='active'")) {
       if (g.deadline <= now) this.advance(g.id, true);
       else if (g.hours >= 12 && g.deadline - 3 * HOUR <= now) {
-        const late = this.all<{ email: string; seat: number }>('select u.email, s.seat from seats s join users u on u.id=s.user where s.game=? and s.ready=0 and s.reminded=0', g.id), state = JSON.parse(g.state!) as GameState;
+        const late = this.all<{ email: string; seat: number; lang: Lang }>('select u.email, u.lang, s.seat from seats s join users u on u.id=s.user where s.game=? and s.ready=0 and s.reminded=0', g.id), state = JSON.parse(g.state!) as GameState;
         this.sql.exec('update seats set reminded=1 where game=?', g.id);
-        for (const p of late) if (state.players[p.seat].alive) this.ctx.waitUntil(this.mail(p.email, `3 hours left in ${g.name}`, `Turn ${g.turn} ends in about 3 hours. If you send no orders, the computer plays this turn for you.\n\nPlay here: ${this.env.SITE_URL}`).catch(() => {}));
+        for (const p of late) if (state.players[p.seat].alive) this.ctx.waitUntil(this.mail(p.lang, p.email, `3 hours left in ${g.name}`, `Turn ${g.turn} ends in about 3 hours. If you send no orders, the computer plays this turn for you.\n\nPlay here: ${this.env.SITE_URL}`).catch(() => {}));
       }
     }
     await this.plan();
