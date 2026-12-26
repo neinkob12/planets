@@ -4,8 +4,11 @@ import { GAME } from '../content/name.ts';
 import { UNCLES } from '../content/uncles.ts';
 import { HELPER_IDS, HELPERS } from '../content/helpers.ts';
 import { isCalm } from '../engine/boss.ts';
+import { BIGP } from '../content/bigp.ts';
+import { foresee } from '../engine/seer.ts';
+import type { Vision } from '../engine/seer.ts';
 import { botOrders } from '../engine/ai.ts';
-import { ALLIES_FROM, BOSS_FROM, BOSS_HEAL, buildCost, burnOf, DINNER_TURNS, dinnerCost, ENGINES, HOLD, MAX_DEFENSE, MAX_MINES, METALS, MIN_COLONY, SHIP_TYPES, shipCost, SHIPS, speedOf, TURN_LIMIT, WEAPONS } from '../engine/data.ts';
+import { ALLIES_FROM, BOSS_FROM, BOSS_HEAL, buildCost, burnOf, DINNER_TURNS, dinnerCost, ENGINES, FREE_TIPS, HOLD, MAX_DEFENSE, MAX_MINES, METALS, metalSum, MIN_COLONY, SEER, SHIP_TYPES, shipCost, SHIPS, speedOf, TURN_LIMIT, WEAPONS } from '../engine/data.ts';
 import type { Cost } from '../engine/data.ts';
 import { allied, applyOrder, cargoUsed, dist, fuelNeeded, helping, income, newGame, partner, planetById, resolveTurn, restsUntil, shipById, sideOf, taxes, turnsNeeded, troopsNeeded, viewFor, visiting, winTarget } from '../engine/engine.ts';
 import type { BuildKind, CastId, Design, EngineType, GameState, HelperId, Metal, Order, Planet, Ship, ShipType, UncleId, WeaponType } from '../engine/types.ts';
@@ -16,7 +19,7 @@ import { drawMap } from './map.ts';
 import { api, ApiError, invited, ONLINE, online, redrawOnline, stopPolling, timeLeft } from './online.ts';
 import type { Chat, GameInfo } from './online.ts';
 import { PORTRAITS } from './portraits.ts';
-import { paperHtml } from './paper.ts';
+import { paperHtml, turnLeaf } from './paper.ts';
 import { helperSprite } from './scenes.ts';
 import { helperName, setNames } from './names.ts';
 import { paintTitle } from './sprites.ts';
@@ -105,7 +108,7 @@ function header() {
   $('header').innerHTML = `<div class="stat"><b>${view.turn} / ${TURN_LIMIT}</b><span>${T`Turn`}</span></div>
   <div class="stat"><b>${me.credits}</b><span>${T`Credits (+${taxes(view, ME)})`}</span></div>
   <div class="stat"><b>${sideOf(view, ME).reduce((n, id) => n + view.scores[id], 0)} / ${winTarget(view, sideOf(view, ME).length)}</b><span>${view.teams ? T`Team planets` : T`Planets to win`}</span></div>
-  <div class="go"><button data-a="ideas" ${sel || aiming.length ? '' : 'disabled'}>${T`What now?`}</button><button data-a="players">${T`Rivals`}</button><button data-a="menu">${T`Menu`}</button><button data-a="undo" ${orders.length ? '' : 'disabled'}>${T`Undo`}</button>${net ? `<button data-a="chat">Chat${unread() ? ` (${unread()})` : ''}</button>` : ''}<button class="hot" data-a="end" ${view.winners || !view.players[ME].alive ? 'disabled' : ''}>${net?.ready ? T`Not ready yet` : T`End turn`}</button></div>${netLine()}`;
+  <div class="go">${view.turn <= FREE_TIPS ? `<button data-a="ideas" ${sel || aiming.length ? '' : 'disabled'}>${T`What now?`}</button>` : `<button data-a="bigp" ${view.winners || !view.players[ME].alive ? 'disabled' : ''}>Big P</button>`}<button data-a="players">${T`Rivals`}</button><button data-a="menu">${T`Menu`}</button><button data-a="undo" ${orders.length ? '' : 'disabled'}>${T`Undo`}</button>${net ? `<button data-a="chat">Chat${unread() ? ` (${unread()})` : ''}</button>` : ''}<button class="hot" data-a="end" ${view.winners || !view.players[ME].alive ? 'disabled' : ''}>${net?.ready ? T`Not ready yet` : T`End turn`}</button></div>${netLine()}`;
   const b = view.boss;
   $('#boss').innerHTML = b ? `<button data-a="babsi" aria-label="${T`Dr. Babsi is here`}">${portrait('babsi')}<i style="width:${Math.max(3, b.hp / b.max * 100)}%"></i></button>` : '';
 }
@@ -170,7 +173,11 @@ function settleGoal(x: Ship): { to: Planet; load: number } | null {
 /** A short to-do list for this turn. Tapping an entry leads there. */
 function ideas(): string {
   if (view.winners || !view.players[ME].alive || net?.ready) return '';
+  if (view.turn > FREE_TIPS && !asked()) return `<button class="item idea seer" data-a="bigp">${portrait('bigp')}<span>${T`Stuck? Ask Big P`}<small>${T`The fortune teller sells good moves and the plans of your rivals.`}</small></span><span aria-hidden="true">›</span></button>`;
   const mine = view.planets.filter(p => p.owner === ME), out: [string, string, string][] = [], b = view.boss;
+  const enemies = view.ships.filter(x => !allied(view, ME, x.owner) && x.type !== 'scout' && SHIPS[x.type].attack > 0);
+  const weakest = mine.filter(p => p.defense < 4 && canPay(p, buildCost('defense', p.defense)) && enemies.some(x => dist(x, p) < 200)).sort((a, c) => a.defense - c.defense)[0];
+  if (weakest) out.push([`planet:${weakest.id}`, T`Protect ${esc(weakest.name)}`, T`Foreign warships are close, and the defense is weak. Build some defense.`]);
   const settler = view.ships.filter(x => x.owner === ME && x.type === 'freighter').map(x => ({ x, goal: settleGoal(x) })).find(q => q.goal);
   if (b?.target != null && allied(view, ME, planetById(view, b.target)!.owner ?? -1) && !isCalm(view, ME)) out.push(['babsi', T`Dr. Babsi is coming to you!`, T`Promise her dinner, or get your warships ready.`]);
   if (settler) out.push([`settle:${settler.x.id}`, T`Settle ${esc(settler.goal!.to.name)}`, T`${esc(tr(settler.x.name))} takes ${settler.goal!.load} colonists there. One tap is enough.`]);
@@ -185,6 +192,32 @@ function ideas(): string {
   const weak = view.planets.filter(p => p.owner !== null && !allied(view, ME, p.owner) && p.defense >= 0 && p.defense < 3 && p.colonists >= 0).sort((a, c) => a.colonists - c.colonists)[0];
   if (weak && view.turn > 5) out.push([`planet:${weak.id}`, T`Attack ${esc(weak.name)}`, T`It belongs to ${esc(view.players[weak.owner!].name)} and is weakly defended.`]);
   return `<h2>${T`What now?`}</h2>${out.length ? `<div class="list">${out.slice(0, 5).map(([a, t, d]) => `<button class="item idea" data-a="${a}"><span>${t}<small>${d}</small></span><span aria-hidden="true">›</span></button>`).join('')}</div>` : ''}<p class="soft">${out.length ? T`When you are done, press End turn.` : T`Everything is busy. Press End turn.`}</p>`;
+}
+/** Has Big P been paid this turn? For good moves, or for the plans of one rival. */
+const asked = (rival?: number) => orders.some(o => o.t === 'seer' && o.rival === rival);
+/** The fortune teller and his price list. A vision replaces his greeting. */
+function bigpHtml(text = BIGP.greetings[view.turn % BIGP.greetings.length], vision = ''): string {
+  const metal = Math.max(0, ...view.planets.filter(p => p.owner === ME).map(p => metalSum(p.metals)));
+  const pay = (kind: 'tips' | 'rival', id = '') => `<div class="row pay">${(['credits', 'metal'] as const).map(w => `<button data-a="ask:${w}:${id}" ${(w === 'credits' ? view.players[ME].credits : metal) < SEER[kind][w] ? 'disabled' : ''}>${w === 'credits' ? T`${SEER[kind].credits} credits` : T`${SEER[kind].metal} tons of metal`}</button>`).join('')}</div>`;
+  const rivals = view.players.filter(p => p.alive && !allied(view, ME, p.id));
+  return uncleSays('bigp', text, `${vision}<div class="quest"><h3>${T`Good moves for this turn`}</h3><p class="soft">${T`A list of what you should do now. One tap leads you there.`}</p>${view.turn <= FREE_TIPS ? `<p>${T`Still free. Press What now?`}</p>` : asked() ? `<button data-a="ideas">${T`Show the list`}</button>` : pay('tips')}</div>
+  <div class="quest"><h3>${T`What is a rival planning?`}</h3><p class="soft">${T`Where the ships fly this turn, where colonists land, and what is being built. Human players can still change their mind.`}</p>${rivals.map(p => `<p>${owner(p.id)}</p>${asked(p.id) ? `<button data-a="vision:${p.id}">${T`Look again`}</button>` : pay('rival', String(p.id))}`).join('')}</div>`, T`Leave`);
+}
+/** Looks into the ball. Online the server knows the plans, so it has to hear about the payment first. */
+async function look(rival: number) {
+  let vision: Vision[];
+  const n = net, turn = base!.turn;
+  try {
+    if (n) {
+      clearTimeout(sendTimer); sendTimer = 0;
+      await api('orders', { game: n.id, turn, orders, ready: false });
+      vision = (await api<{ vision: Vision[] }>('seer', { game: n.id, turn, rival })).vision;
+      if (net !== n || base!.turn !== turn) return;
+    } else vision = foresee(base!, ME, rival, botOrders(viewFor(base!, rival), rival));
+  } catch (e) { toast((e as Error).message); return; }
+  const name = esc(view.players[rival].name);
+  show(bigpHtml(undefined, `<div class="quest ball"><h3>${T`The plans of ${name}`}</h3>${vision.map(v => `<p class="${v.danger ? 'danger' : ''}">${v.danger ? T`<b>Aimed at you!</b> ` : ''}${esc(tr(v.text))}</p>`).join('') || `<p>${T`I see fog, and somebody who has not decided yet.`}</p>`}</div>`));
+  dlg.scrollTop = 0; render();
 }
 /** His two helpers, with price or resting time. */
 function helpersHtml(u: UncleId): string {
@@ -267,7 +300,10 @@ function next() {
 /** Every pop-up has the same X in the corner. */
 function show(html: string) { dlg.innerHTML = `<button class="x" data-a="next" aria-label="${T`Close`}">✕</button>${html}`; }
 // A tap next to the pop-up closes it, too.
-dlg.addEventListener('click', e => { if (e.target === dlg) next(); });
+dlg.addEventListener('click', e => {
+  const t = e.target as HTMLElement, paper = t.closest<HTMLElement>('.paper');
+  if (paper) { if (turnLeaf(paper)) dlg.scrollTop = 0; else next(); } else if (t === dlg) next();
+});
 dlg.addEventListener('cancel', e => { e.preventDefault(); next(); });
 const okBtn = (t = T`Close`) => `<button class="hot" data-a="next">${t}</button>`;
 const line = (u: UncleId) => { const g = UNCLES[u].greetings; return g[(view.turn + u.length) % g.length]; };
@@ -407,7 +443,8 @@ function endTurn() {
 }
 /** Newspaper, uncle visits and the final result. */
 function report(before: Set<string>) {
-  popup(paperHtml(view, ME, okBtn(T`Continue`)));
+  popup(paperHtml(view, ME));
+  if (view.turn === FREE_TIPS + 1 && !view.winners) popup(bigpHtml(BIGP.welcome));
   for (const n of view.news) if (n.uncle) popup(uncleSays(n.uncle, n.text));
   const met = new Set(view.ships.filter(x => x.owner === ME && x.at !== null && !before.has(`${x.id}:${x.at}`)).map(x => planetById(view, x.at!)!.uncle).filter(Boolean) as UncleId[]);
   for (const u of met) popup(visitHtml(u));
@@ -437,11 +474,20 @@ function act(a: string) {
     case 'learn': return start(1, false, TUTORIAL_SEED, 0);
     case 'learned': lesson = lesson === STEPS.length - 1 ? null : lesson! + 1; if (lesson === null) remember('learned', 1); if (!net) save(); break;
     case 'quit': lesson = null; remember('learned', 1); if (!net) save(); break;
-    case 'ideas': sel = null; aiming = []; break;
+    case 'ideas': sel = null; aiming = []; if (dlg.open) next(); break;
     case 'restart': queue = []; dlg.close(); return startScreen();
     case 'next': return next();
+    case 'leaf': return; // The whole paper reacts to a click.
     case 'menu': return popup(menuHtml());
     case 'babsi': return popup(babsiHtml());
+    case 'bigp': return popup(bigpHtml());
+    case 'ask': {
+      const rival = y === '' ? undefined : Number(y);
+      if (!give({ t: 'seer', pay: x as 'credits' | 'metal', rival })) break;
+      if (rival !== undefined) { void look(rival); break; }
+      sel = null; aiming = []; show(uncleSays('bigp', BIGP.tips)); break;
+    }
+    case 'vision': void look(id); return;
     case 'dinner': if (give({ t: 'dinner' })) show(babsiHtml(BABSI.dinner)); break;
     case 'help': help(); return next();
     case 'players': return popup(playersPop());
@@ -454,7 +500,7 @@ function act(a: string) {
       break;
     }
     case 'end': return endTurn();
-    case 'undo': orders.pop(); aiming = []; rebuild(); save(); if (sel?.kind === 'ship' && !shipById(view, sel.id)) sel = null; break;
+    case 'undo': if (orders.at(-1)?.t === 'seer') { toast(T`Big P does not give refunds.`); return; } orders.pop(); aiming = []; rebuild(); save(); if (sel?.kind === 'ship' && !shipById(view, sel.id)) sel = null; break;
     case 'cancel': aiming = []; break;
     case 'zoom': cam.z = clampZ(cam.z * id); return drawCam();
     case 'fit': { const m = $('#map'); cam = { x: view.width / 2, y: view.height / 2, z: Math.min(m.clientWidth / (view.width + 60), m.clientHeight / (view.height + 60)) }; return drawCam(); }

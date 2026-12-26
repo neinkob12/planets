@@ -4,6 +4,7 @@ import { GAME } from '../src/content/name.ts';
 import { translate } from '../src/content/i18n.ts';
 import type { Lang } from '../src/content/i18n.ts';
 import { botOrders } from '../src/engine/ai.ts';
+import { foresee } from '../src/engine/seer.ts';
 import { allied, applyOrder, clone, newGame, resolveTurn, viewFor } from '../src/engine/engine.ts';
 import type { GameState, Order } from '../src/engine/types.ts';
 import { gameCode, hashPassword, randomBelow, same, sha, sixDigits, token } from './crypto.ts';
@@ -74,6 +75,7 @@ export class Galaxy extends DurableObject<Env> {
       case 'leave': return this.leave(me, b);
       case 'get': return this.get(me, b);
       case 'orders': return this.orders(me, b);
+      case 'seer': return this.seer(me, b);
       case 'say': return this.say(me, b);
     }
     throw new Oops('Unknown action', 404);
@@ -253,12 +255,25 @@ export class Galaxy extends DurableObject<Env> {
       ...(fresh ? { view: viewFor(JSON.parse(g.state!), seat.seat), orders: JSON.parse(seat.orders ?? '[]') } : {}),
     };
   }
+  private paid(orders: string | null) { return (JSON.parse(orders ?? '[]') as Order[]).filter(o => o.t === 'seer'); }
+  /** The plans of a rival, for a player who has already paid Big P for them. */
+  private seer(me: User, b: Body) {
+    const { g, seat, seats } = this.mine(me, b), rival = seats.find(s => s.seat === b.rival);
+    if (g.status !== 'active' || b.turn !== g.turn) throw new Oops('This turn is already over', 409);
+    if (!rival || !this.paid(seat.orders).some(o => o.rival === rival.seat)) throw new Oops('Big P wants to be paid first');
+    const state = JSON.parse(g.state!) as GameState;
+    return { vision: foresee(state, seat.seat, rival.seat, rival.user ? JSON.parse(rival.orders ?? '[]') : botOrders(viewFor(state, rival.seat), rival.seat)) };
+  }
   private orders(me: User, b: Body) {
     const { g, seat } = this.mine(me, b);
     if (g.status !== 'active' || b.turn !== g.turn) throw new Oops('This turn is already over', 409);
     if (!Array.isArray(b.orders) || b.orders.length > 1000) throw new Oops('Bad orders');
     // Keep only orders that the rules accept.
-    const trial = clone(JSON.parse(g.state!) as GameState), good = (b.orders as Order[]).filter(o => { try { return applyOrder(trial, seat.seat, o) === null; } catch { return false; } });
+    const accept = (list: Order[]) => { const trial = clone(JSON.parse(g.state!) as GameState); return list.filter(o => { try { return applyOrder(trial, seat.seat, o) === null; } catch { return false; } }); };
+    // Who has asked Big P has to pay: these orders cannot be taken back.
+    const paid = this.paid(seat.orders), asked = (list: Order[]) => paid.every(p => list.some(o => o.t === 'seer' && o.rival === p.rival));
+    let good = accept(b.orders as Order[]);
+    if (!asked(good)) good = accept([...paid, ...(b.orders as Order[]).filter(o => o?.t !== 'seer')]);
     this.sql.exec('update seats set orders=?, ready=? where game=? and seat=?', JSON.stringify(good), b.ready === true ? 1 : 0, g.id, seat.seat);
     if (b.ready === true) this.advance(g.id);
     return { turn: this.one<Game>('select turn from games where id=?', g.id)!.turn };

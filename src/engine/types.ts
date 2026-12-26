@@ -1,7 +1,7 @@
 // Pure data shapes. The whole GameState is JSON, so it can live in a database later.
 export type UncleId = 'micke' | 'stefan' | 'florian';
 /** Everybody with a portrait. */
-export type CastId = UncleId | 'babsi';
+export type CastId = UncleId | 'babsi' | 'bigp';
 export type HelperId = 'fizz' | 'shake' | 'scoop' | 'inky' | 'patch' | 'hook';
 export type ShipType = 'scout' | 'freighter' | 'frigate' | 'cruiser' | 'dreadnought';
 export type BuildKind = 'mine' | 'defense' | 'shipyard';
@@ -98,6 +98,8 @@ export type Order =
   | { t: 'dinner' }
   /** Hire an uncle's helper. Needs a ship at the uncle. */
   | { t: 'hire'; who: HelperId }
+  /** Ask Big P: about the plans of `rival`, or for good moves when there is none. Cannot be undone. */
+  | { t: 'seer'; pay: 'credits' | 'metal'; rival?: number }
   | { t: 'acceptQuest'; uncle: UncleId; quest: number }
   | { t: 'deliverQuest'; uncle: UncleId };
 

@@ -1,7 +1,7 @@
 // Rules engine. No browser or server code in here, so both can run it.
 import { HELPERS } from '../content/helpers.ts';
 import { UNCLES } from '../content/uncles.ts';
-import { ALLIES_FROM, ALLY_EXTRA, buildCost, burnOf, COLORS, ENGINES, HELPER_REST, HELPER_TURNS, HOLD, MAX_COLONISTS, MAX_DEFENSE, MAX_MINES, METALS, metalSum, MIN_COLONY, noMetal, PLANETS_EACH, shipCost, SHIPS, speedOf, TURN_LIMIT, VISION, WEAPONS, WIN_SHARE } from './data.ts';
+import { ALLIES_FROM, ALLY_EXTRA, buildCost, burnOf, COLORS, ENGINES, HELPER_REST, HELPER_TURNS, HOLD, MAX_COLONISTS, MAX_DEFENSE, MAX_MINES, METALS, metalSum, MIN_COLONY, noMetal, PLANETS_EACH, SEER, shipCost, SHIPS, speedOf, TURN_LIMIT, VISION, WEAPONS, WIN_SHARE } from './data.ts';
 import { bossCare, bossFight, bossMove, bossPlan, dinner } from './boss.ts';
 import type { Cost } from './data.ts';
 import type { Design, GameState, HelperId, Metals, News, Order, Planet, Ship, ShipType, UncleId } from './types.ts';
@@ -187,6 +187,20 @@ export function applyOrder(s: GameState, me: number, o: Order): string | null {
       return null; // Scoop, Inky and Hook do their work when the turn ends.
     }
     case 'dinner': return dinner(s, me);
+    case 'seer': {
+      if (o.rival !== undefined && (!s.players[o.rival]?.alive || allied(s, me, o.rival))) return 'Big P only talks about living rivals';
+      const price = SEER[o.rival === undefined ? 'tips' : 'rival'];
+      if (o.pay === 'credits') {
+        if (player.credits < price.credits) return `Needs ${price.credits} credits`;
+        player.credits -= price.credits; return null;
+      }
+      // Metal comes from the planet that has the most, starting with the biggest pile.
+      const rich = s.planets.filter(p => p.owner === me).sort((a, b) => metalSum(b.metals) - metalSum(a.metals) || a.id - b.id)[0];
+      if (!rich || metalSum(rich.metals) < price.metal) return `Needs ${price.metal} tons of metal on one planet`;
+      let due = price.metal;
+      for (const m of [...METALS].sort((a, b) => rich.metals[b] - rich.metals[a])) { const n = Math.min(due, rich.metals[m]); rich.metals[m] -= n; due -= n; }
+      return null;
+    }
     case 'acceptQuest': {
       if (!Object.hasOwn(UNCLES, o.uncle)) return 'Unknown uncle';
       const q = Number.isInteger(o.quest) ? UNCLES[o.uncle].quests[o.quest] : undefined; if (!q) return 'Unknown quest';

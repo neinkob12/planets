@@ -1,4 +1,5 @@
 import type { CastId, UncleId } from '../engine/types.ts';
+import { BIGP } from './bigp.ts';
 import { UNCLES } from './uncles.ts';
 
 /** The strongest force in the galaxy. Loves everybody, and nobody can stop her. */
@@ -29,5 +30,5 @@ export const BABSI = {
   reward: 'You stood up to me, and that takes courage. Here is my strongest potion: your colonists are bursting with health, your ships are like new, and I slipped you {amount} credits. Do not spend it all on lasers.',
 };
 /** Everybody who can pop up with a portrait. */
-export const CAST: Record<CastId, { name: string; title: string; color: string }> = { ...UNCLES, babsi: BABSI };
-export const isUncle = (id: CastId): id is UncleId => id !== 'babsi';
+export const CAST: Record<CastId, { name: string; title: string; color: string }> = { ...UNCLES, babsi: BABSI, bigp: BIGP };
+export const isUncle = (id: CastId): id is UncleId => id !== 'babsi' && id !== 'bigp';

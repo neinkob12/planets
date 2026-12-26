@@ -61,6 +61,10 @@ export const HELPER_TURNS = 3;
 export const HELPER_REST = 6;
 /** Free planets on the map per player, uncles not counted. */
 export const PLANETS_EACH = 11;
+/** Good moves are listed for free in the first turns. Later Big P sells them. */
+export const FREE_TIPS = 2;
+/** Prices of the fortune teller, in credits or in tons of metal. */
+export const SEER = { tips: { credits: 40, metal: 30 }, rival: { credits: 100, metal: 80 } };
 export const ALLIES_FROM = 6;
 /** Dr. Babsi announces herself, then arrives. */
 export const BOSS_WARN = 10;

@@ -9,6 +9,7 @@ A turn-based space strategy game for the browser, in the spirit of classic play-
 ## Where things are
 - `src/content/uncles.ts`: the uncles, what they say, their quests and portraits
 - `src/content/babsi.ts`, `helpers.ts`, `stories.ts`: Dr. Babsi, the six helpers, the newspaper
+- `src/content/bigp.ts`, `src/engine/seer.ts`: Big P, who sells good moves and the plans of rivals
 - `src/content/name.ts`: the name of the game (also in `index.html`)
 - `src/content/de.ts`: German for every English text; a test fails when one is missing
 - `src/engine/data.ts`: ship stats, prices, turn limit and win condition

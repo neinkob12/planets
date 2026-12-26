@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { UNCLES } from '../src/content/uncles.ts';
 import { botOrders } from '../src/engine/ai.ts';
-import { ALLIES_FROM, BOSS_FROM, burnOf, HOLD, SHIPS, speedOf, TURN_LIMIT, VISION } from '../src/engine/data.ts';
+import { foresee } from '../src/engine/seer.ts';
+import { ALLIES_FROM, BOSS_FROM, burnOf, HOLD, metalSum, SHIPS, speedOf, TURN_LIMIT, VISION } from '../src/engine/data.ts';
 import { allied, applyOrder, cargoUsed, clone, dist, fuelNeeded, newGame, resolveTurn, viewFor } from '../src/engine/engine.ts';
 import type { GameState, Order, UncleId } from '../src/engine/types.ts';
 
@@ -226,4 +227,18 @@ it('helpers need a visit, do their job and then rest', () => {
   park(ship(s, 0), s.planets.find(q => q.uncle === 'stefan')!); s.players[0].credits = 500;
   ok(s, 0, { t: 'hire', who: 'scoop' }); s = resolveTurn(s, []);
   expect(viewFor(s, 0).planets.every(q => q.colonists >= 0)).toBe(true); expect(viewFor(s, 1).planets.some(q => q.colonists < 0)).toBe(true);
+});
+it('Big P takes credits or metal, and what he sees comes true', () => {
+  let s = game(3, 5), seen = 0;
+  const t = clone(s), before = t.players[0].credits, metal = metalSum(home(t, 0).metals);
+  ok(t, 0, { t: 'seer', pay: 'credits' }); expect(t.players[0].credits).toBe(before - 40);
+  ok(t, 0, { t: 'seer', pay: 'metal', rival: 1 }); expect(metalSum(home(t, 0).metals)).toBe(metal - 80);
+  expect(applyOrder(t, 0, { t: 'seer', pay: 'credits', rival: 0 })).toMatch(/rivals/);
+  for (let i = 0; i < 12; i++) {
+    const orders = s.players.map(p => botOrders(viewFor(s, p.id), p.id)), vision = foresee(s, 0, 1, orders[1]), after = resolveTurn(s, orders);
+    for (const v of vision) { const m = v.text.match(/^Warships are flying to (.+): \d+\. Turns until then: 1\./); if (!m) continue; seen++;
+      const to = after.planets.find(p => p.name === m[1])!; expect(after.ships.some(x => x.owner === 1 && x.at === to.id) || after.news.some(n => n.planet === to.id)).toBe(true); }
+    s = after;
+  }
+  expect(seen).toBeGreaterThan(0);
 });

@@ -7,8 +7,9 @@
   "durable_objects": { "bindings": [{ "name": "GALAXY", "class_name": "Galaxy" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Galaxy"] }],
   // Emails start working once the secret RESEND_API_KEY and the variable MAIL_FROM are set.
+  "routes": [{ "pattern": "bewareofbabsi.de", "custom_domain": true }, { "pattern": "www.bewareofbabsi.de", "custom_domain": true }],
   "workers_dev": true,
   "preview_urls": false,
-  "vars": { "MAIL_FROM": "", "SITE_URL": "" },
+  "vars": { "MAIL_FROM": "", "SITE_URL": "https://bewareofbabsi.de" },
   "observability": { "enabled": true }
 }

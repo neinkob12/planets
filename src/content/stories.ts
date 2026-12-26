@@ -1,7 +1,9 @@
 import type { SceneKind } from '../ui/scenes.ts';
+/** A drawn scene, or the face of the editor in chief. */
+export type Art = SceneKind | 'stefan';
 
 /** Turns a dry report into a newspaper story. {} in head and body are the parts found by `re`. */
-export interface Story { re: RegExp; rank: number; art: SceneKind; head: string[]; body: string[] }
+export interface Story { re: RegExp; rank: number; art: Art; head: string[]; body: string[] }
 export const STORIES: Story[] = [
   { re: /^(.+) won the galaxy!$/, rank: 0, art: 'victory', head: ['{0} RULES THE GALAXY'], body: ['It is over. {0} owns more sky than anybody can clean. The losers were seen leaving through the kitchen. The editor in chief congratulates the winner and would like his corkscrew back.'] },
   { re: /^(.+) will win in (\d+) turns? unless somebody takes planets away!$/, rank: 1, art: 'victory', head: ['STOP {0}!'], body: ['Only {1} more to go, then {0} takes everything. Experts recommend panic, followed by an attack on any planet within reach. Our own poll shows that nobody was asked.'] },
@@ -24,12 +26,12 @@ export const STORIES: Story[] = [
   { re: /^(.+) is ready at (.+)\.$/, rank: 7, art: 'ship', head: ['SHIP LAUNCHED ON {1}'], body: ['{0} left the yard of {1} this morning. The bottle bounced off the hull twice, which is said to bring luck. The third bottle was saved by the editor.'] },
 ];
 /** When nothing much happened. */
-export const QUIET: { head: string; body: string }[] = [
-  { head: 'NOTHING HAPPENED', body: 'We looked everywhere. Nobody fell, nobody rose, nobody even tripped. The editor in chief used the time to photograph himself from the left.' },
-  { head: 'COUNT STEFAN STILL HANDSOME', body: 'A study paid for by Count Stefan shows that Stefan is still handsome. Scientists are amazed, mostly by the fee. More pictures on every other page.' },
-  { head: 'SPACE REMAINS LARGE', body: 'Researchers measured it again, and yes, it is still very big. They ask for more money to check whether it is also dark.' },
-  { head: 'COLA PRICE EXPLODES', body: 'So did the cola. Don Micke denies having shaken it. Witnesses describe the foam as beautiful and the cleaning as endless.' },
-  { head: 'PARROT GIVES INTERVIEW', body: 'He said ahoi eleven times and then left with our microphone. We print the full conversation tomorrow, if we get it back.' },
+export const QUIET: { art: Art; head: string; body: string }[] = [
+  { art: 'quiet', head: 'NOTHING HAPPENED', body: 'We looked everywhere. Nobody fell, nobody rose, nobody even tripped. The editor in chief used the time to photograph himself from the left.' },
+  { art: 'stefan', head: 'COUNT STEFAN STILL HANDSOME', body: 'A study paid for by Count Stefan shows that Stefan is still handsome. Scientists are amazed, mostly by the fee. More pictures on every other page.' },
+  { art: 'quiet', head: 'SPACE REMAINS LARGE', body: 'Researchers measured it again, and yes, it is still very big. They ask for more money to check whether it is also dark.' },
+  { art: 'battle', head: 'COLA PRICE EXPLODES', body: 'So did the cola. Don Micke denies having shaken it. Witnesses describe the foam as beautiful and the cleaning as endless.' },
+  { art: 'handshake', head: 'PARROT GIVES INTERVIEW', body: 'He said ahoi eleven times and then left with our microphone. We print the full conversation tomorrow, if we get it back.' },
 ];
 /** Small ads at the bottom, one per turn. */
 export const ADS = [
