@@ -33,4 +33,5 @@ Until this is done, accounts work without a confirmation code, and login codes, 
 1. Connect the domain to the Worker in the Cloudflare dashboard (Worker, Settings, Domains & Routes)
 2. Create a Resend account, add the domain there and copy its DNS records to Cloudflare
 3. `npx wrangler secret put RESEND_API_KEY` (never write the key into a file here)
-4. Set `MAIL_FROM` and `SITE_URL` in `wrangler.jsonc`, then `npm run deploy`
+4. For browser notifications, store a P-256 private key as JWK: `npx wrangler secret put VAPID_KEY` (never write it into a file here)
+5. Set `MAIL_FROM` and `SITE_URL` in `wrangler.jsonc`, then `npm run deploy`
