@@ -62,7 +62,7 @@ export const HELPER_REST = 6;
 /** Free planets on the map per player, uncles not counted. */
 export const PLANETS_EACH = 11;
 /** Good moves are listed for free in the first turns. Later Big P sells them. */
-export const FREE_TIPS = 2;
+export const FREE_TIPS = 3;
 /** Prices of the fortune teller, in credits or in tons of metal. */
 export const SEER = { tips: { credits: 40, metal: 150 }, rival: { credits: 100, metal: 300 } };
 /** Every purchase raises his prices by half. Then he rests for some turns. */

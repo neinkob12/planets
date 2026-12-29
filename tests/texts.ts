@@ -36,7 +36,7 @@ export const messages = () => [
   })),
   ...walk('worker/galaxy.ts', (n, add) => { if (n.type === 'NewExpression' && n.callee.name === 'Oops') n.arguments.forEach(add); }),
   // Emails: the subject and every paragraph are translated on their own.
-  ...walk('worker/galaxy.ts', (n, add) => { if (n.type === 'CallExpression' && ['mail', 'tellAll'].includes(n.callee.property?.name)) n.arguments.forEach(add); }).flatMap(t => t.split('\n\n')),
+  ...walk('worker/galaxy.ts', (n, add) => { if (n.type === 'CallExpression' && ['mail', 'tellAll', 'mailAll', 'ringAll'].includes(n.callee.property?.name)) n.arguments.forEach(add); }).flatMap(t => t.split('\n\n')),
 ].filter(t => t !== '{}');
 const strings = (o: unknown): string[] => typeof o === 'string' ? [o] : o && typeof o === 'object' ? Object.values(o).flatMap(strings) : [];
 export const content = () => [

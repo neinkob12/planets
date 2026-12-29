@@ -250,3 +250,12 @@ it('Big P gets more expensive, needs rest, and is mostly right', () => {
   }
   expect(seen).toBeGreaterThan(0); expect(wrong / lines).toBeGreaterThan(.15); expect(wrong / lines).toBeLessThan(.35);
 });
+
+it('teams of three start side by side, stay allied and win together', () => {
+  const players = Array.from({ length: 6 }, (_, i) => ({ name: 'P' + i, isBot: true }));
+  expect(() => newGame({ seed: 1, players: players.slice(0, 4), teams: true, teamSize: 3 })).toThrow();
+  let s = newGame({ seed: 5, players, teams: true, teamSize: 3 });
+  for (let a = 0; a < 6; a++) for (let b = 0; b < 6; b++) expect(allied(s, a, b)).toBe(Math.floor(a / 3) === Math.floor(b / 3));
+  while (!s.winners) s = resolveTurn(s, s.players.map(p => p.alive ? botOrders(viewFor(s, p.id), p.id) : []));
+  expect([[0, 1, 2], [3, 4, 5]]).toContainEqual(s.winners);
+});

@@ -10,13 +10,13 @@ import type { Vision } from '../engine/seer.ts';
 import { botOrders } from '../engine/ai.ts';
 import { ALLIES_FROM, BOSS_FROM, BOSS_HEAL, buildCost, burnOf, DINNER_TURNS, dinnerCost, ENGINES, FREE_TIPS, HOLD, MAX_DEFENSE, MAX_MINES, METALS, metalSum, MIN_COLONY, SEER_REST, SHIP_TYPES, shipCost, SHIPS, speedOf, TURN_LIMIT, WEAPONS } from '../engine/data.ts';
 import type { Cost } from '../engine/data.ts';
-import { allied, applyOrder, cargoUsed, dist, fuelNeeded, helping, income, newGame, partner, planetById, resolveTurn, restsUntil, seerPrice, seerRests, shipById, sideOf, taxes, turnsNeeded, troopsNeeded, viewFor, visiting, winTarget } from '../engine/engine.ts';
+import { allied, applyOrder, cargoUsed, dist, fuelNeeded, helping, income, newGame, teamOf, planetById, resolveTurn, restsUntil, seerPrice, seerRests, shipById, sideOf, taxes, turnsNeeded, troopsNeeded, viewFor, visiting, winTarget } from '../engine/engine.ts';
 import type { BuildKind, CastId, Design, EngineType, GameState, HelperId, Metal, Order, Planet, Ship, ShipType, UncleId, WeaponType } from '../engine/types.ts';
 import { $, esc } from './html.ts';
 import { lang, langSwitch, setLang, T, tr } from './lang.ts';
 import type { Lang } from '../content/i18n.ts';
 import { drawMap } from './map.ts';
-import { api, ApiError, invited, ONLINE, online, redrawOnline, stopPolling, timeLeft } from './online.ts';
+import { api, ApiError, bellHtml, invited, ONLINE, online, redrawOnline, stopPolling, timeLeft } from './online.ts';
 import type { Chat, GameInfo } from './online.ts';
 import { PORTRAITS } from './portraits.ts';
 import { paperHtml, turnLeaf } from './paper.ts';
@@ -74,19 +74,20 @@ function startScreen() {
   <div class="trio">${(Object.keys(CAST) as CastId[]).map(u => `<figure>${portrait(u)}<figcaption>${esc(tr(CAST[u].name))}</figcaption></figure>`).join('')}</div></div><div class="half">
   <form>${ONLINE ? `<button type="button" class="hot" data-a="online">${T`Play online with family`}</button>` : ''}${load() ? `<button type="button" data-a="resume">${T`Continue saved game`}</button>` : ''}<button type="button" data-a="learn">${T`Tutorial (5 minutes)`}</button></form>
   <details class="alone" ${ONLINE && small() ? '' : 'open'}><summary>${T`Practice alone`}</summary><form id="new"><label>${T`Your name`}<input id="pname" maxlength="20" value="Commander" required></label>
-  <label>${T`Game`}<select id="mode"><option value="1">${T`You against 1 computer`}</option><option value="3" selected>${T`You against 3 computers`}</option><option value="5">${T`You against 5 computers`}</option><option value="t3">${T`Teams of two, 4 players`}</option><option value="t5">${T`Teams of two, 6 players`}</option></select></label>
+  <label>${T`Game`}<select id="mode"><option value="1">${T`You against 1 computer`}</option><option value="3" selected>${T`You against 3 computers`}</option><option value="5">${T`You against 5 computers`}</option><option value="t3">${T`Teams of two, 4 players`}</option><option value="t5">${T`Teams of two, 6 players`}</option><option value="T5">${T`Teams of three, 6 players`}</option></select></label>
   <button class="hot">${T`Start game`}</button></form></details></div></div></main>`;
   const sky = $<HTMLCanvasElement>('#sky'); paintTitle(sky); fit.disconnect(); fit.observe(sky);
   $('#new').addEventListener('submit', e => {
     e.preventDefault();
-    const mode = $<HTMLSelectElement>('#mode').value, teams = mode[0] === 't';
-    start(Number(teams ? mode[1] : mode), teams, Date.now() % 2 ** 31, learned() ? null : 0);
+    const mode = $<HTMLSelectElement>('#mode').value, teams = /t/i.test(mode);
+    start(Number(teams ? mode[1] : mode), teams ? mode[0] === 'T' ? 3 : 2 : 0, Date.now() % 2 ** 31, learned() ? null : 0);
     if (learned()) help();
   });
 }
-function start(bots: number, teams: boolean, seed: number, step: number | null = null) {
-  const name = $<HTMLInputElement>('#pname').value.trim() || 'Commander';
-  begin({ base: newGame({ seed, teams, players: [{ name, isBot: false }, ...BOTS.slice(0, bots).map(name => ({ name, isBot: true }))] }), orders: [], lesson: step });
+function start(bots: number, team: 0 | 2 | 3, seed: number, step: number | null = null) {
+  stopPolling();
+  const name = document.querySelector<HTMLInputElement>('#pname')?.value.trim() || 'Commander';
+  begin({ base: newGame({ seed, teams: team > 0, teamSize: team || 2, players: [{ name, isBot: false }, ...BOTS.slice(0, bots).map(name => ({ name, isBot: true }))] }), orders: [], lesson: step });
 }
 /** The first game ever comes with the guide, whatever kind of game it is. */
 const learned = () => remember('learned') !== '';
@@ -147,6 +148,8 @@ function header() {
   $('#boss').innerHTML = b ? `<button data-a="babsi" aria-label="${T`Dr. Babsi is here`}">${portrait('babsi')}<i style="width:${Math.max(3, b.hp / b.max * 100)}%"></i></button>` : '';
 }
 function render() {
+  const at = sel?.kind === 'planet' ? planetById(view, sel.id) : undefined;
+  if (at?.uncle) discover('uncle'); else if (at?.owner === ME) discover('home'); else if (sel?.kind === 'ship' && shipById(view, sel.id)?.owner === ME) discover('ship');
   const ctx = { view, orders, sel, aiming, me: ME };
   while (lesson !== null && STEPS[lesson]?.done?.(ctx)) { lesson++; if (!net) save(); }
   const step = lesson === null ? null : STEPS[lesson];
@@ -208,9 +211,29 @@ function settleGoal(x: Ship): { to: Planet; load: number } | null {
   const to = view.planets.filter(p => p.owner === null && !p.uncle && !taken.includes(p.id) && load >= troopsNeeded(p) + 20 && fuelNeeded(x, p) <= x.fuel).sort((a, b) => dist(x, a) - dist(x, b))[0];
   return to ? { to, load } : null;
 }
+/** Things to discover before the first good moves are listed. Once somebody has seen them all, they never come back. */
+const PLACES = ['home', 'ship', 'yard', 'uncle', 'rivals'] as const;
+const places = () => Number(remember('explored')) || 0;
+const exploring = () => lesson === null && view.turn === 1 && !view.winners && places() !== 31;
+function discover(what: typeof PLACES[number]) {
+  if (!exploring()) return;
+  const seen = places() | 1 << PLACES.indexOf(what); remember('explored', seen);
+  if (seen === 31) toast(T`Well explored! Now you find tips under What now?`);
+}
+function exploreHtml(): string {
+  const home = view.planets.find(p => p.owner === ME && p.shipyard), cargo = view.ships.find(x => x.owner === ME && x.type === 'freighter'), uncle = home && view.planets.filter(p => p.uncle).sort((a, b) => dist(a, home) - dist(b, home))[0];
+  const rows: [string, string, string][] = [
+    [`planet:${home?.id}`, T`Your home planet`, T`What does it have, and what could you build there?`],
+    [`ship:${cargo?.id}`, T`A Freighter`, T`How much fits in, and how far does it fly?`],
+    [`design:${home?.id}:frigate`, T`The shipyard`, T`Look at a Frigate and its weapons. You do not have to buy it.`],
+    [`planet:${uncle?.id}`, T`An uncle`, T`What does he want, and who works for him?`],
+    ['players', T`Your rivals`, T`Who is in the game, and who is on your side?`]];
+  return `<h2>${T`Look around first`}</h2><p class="soft">${T`There is no hurry in the first turn. When you have seen all five, tips for good moves appear here.`}</p><div class="list">${rows.map(([a, t, d], i) => `<button class="item idea" data-a="${a}"><span>${places() >> i & 1 ? '☑' : '☐'} ${t}<small>${d}</small></span><span aria-hidden="true">›</span></button>`).join('')}</div>`;
+}
 /** A short to-do list for this turn. Tapping an entry leads there. */
 function ideas(): string {
   if (view.winners || !view.players[ME].alive || net?.ready) return '';
+  if (exploring()) return exploreHtml();
   if (view.turn > FREE_TIPS && !asked()) return seerRests(view, ME) ? '' : `<button class="item idea seer" data-a="bigp">${portrait('bigp')}<span>${T`Stuck? Ask Big P`}<small>${T`The fortune teller sells good moves and the plans of your rivals.`}</small></span><span aria-hidden="true">›</span></button>`;
   const mine = view.planets.filter(p => p.owner === ME), out: [string, string, string][] = [], b = view.boss;
   const enemies = view.ships.filter(x => !allied(view, ME, x.owner) && x.type !== 'scout' && SHIPS[x.type].attack > 0);
@@ -218,7 +241,7 @@ function ideas(): string {
   if (weakest) out.push([`planet:${weakest.id}`, T`Protect ${esc(weakest.name)}`, T`Foreign warships are close, and the defense is weak. Build some defense.`]);
   const settler = view.ships.filter(x => x.owner === ME && x.type === 'freighter').map(x => ({ x, goal: settleGoal(x) })).find(q => q.goal);
   if (b?.target != null && allied(view, ME, planetById(view, b.target)!.owner ?? -1) && !isCalm(view, ME)) out.push(['babsi', T`Dr. Babsi is coming to you!`, T`Promise her dinner, or get your warships ready.`]);
-  if (settler) out.push([`settle:${settler.x.id}`, T`Settle ${esc(settler.goal!.to.name)}`, T`${esc(tr(settler.x.name))} takes ${settler.goal!.load} colonists there. One tap is enough.`]);
+  if (settler) out.push([`ship:${settler.x.id}`, T`Settle ${esc(settler.goal!.to.name)}`, T`${esc(tr(settler.x.name))} could take ${settler.goal!.load} colonists there. Have a look at the ship and decide.`]);
   const yard = mine.find(p => p.shipyard && !p.building && canPay(p, shipCost({ ship: 'freighter', engine: 'standard', weapon: 'laser' })));
   if (yard) out.push([`planet:${yard.id}`, T`Build a ship`, T`The shipyard on ${esc(yard.name)} is free. Freighters settle planets, frigates protect them.`]);
   const dig = mine.filter(p => p.mines < 8 && canPay(p, buildCost('mine', p.mines))).sort((a, c) => a.mines - c.mines)[0];
@@ -361,7 +384,7 @@ function visitHtml(u: UncleId, text = line(u)): string {
   ${active ? `<button data-a="deliver:${u}" ${can ? '' : 'disabled'}>${can ? T`Hand it over` : q.need.resource === 'credits' ? T`You still need more credits` : T`You still need ${tr(q.need.resource)} in your cargo hold`}</button>` : `<button data-a="accept:${u}:${i}">${T`Accept quest`}</button>`}</div>${helpersHtml(u)}`, T`Leave`);
 }
 function help() {
-  const goal = view.teams ? T`Own ${winTarget(view)} planets with at least ${MIN_COLONY} colonists each, and hold them for ${HOLD} turns, together with your partner ${esc(view.players[partner(ME)].name)}.`
+  const goal = view.teams ? T`Own ${winTarget(view)} planets with at least ${MIN_COLONY} colonists each, and hold them for ${HOLD} turns, together with ${esc(teamOf(ME, view.teamSize).filter(i => i !== ME).map(i => view.players[i].name).join(T` and `))}.`
     : T`Own ${winTarget(view)} planets with at least ${MIN_COLONY} colonists each, and hold them for ${HOLD} turns, alone or with one ally (then you need ${winTarget(view, 2)}).`;
   popup(`<div class="pad"><h2>${T`How to win`}</h2><p>${goal} ${T`If nobody manages it by turn ${TURN_LIMIT}, the biggest empire wins.`}</p>
   <p>${T`<b>Everyone moves at the same time.</b> Give all your orders, then press End turn.`}</p>
@@ -395,7 +418,7 @@ function playersPop() {
     const label = mine && theirs ? T`End alliance` : theirs ? T`Accept alliance` : mine ? T`Withdraw offer` : T`Offer alliance`;
     return `<div class="row" style="justify-content:space-between"><div>${owner(p.id)}<p class="soft">${p.alive ? T`Planets that count: ${view.scores[p.id]}` + (mine && theirs ? T`, your ally` : '') : T`Wiped out`}</p></div>${p.id === ME || !p.alive || view.teams ? '' : `<button data-a="pledge:${p.id}:${mine ? 0 : 1}">${label}</button>`}</div>`;
   });
-  return `<div class="pad"><h2>${T`Rivals`}</h2>${target.join('')}<p class="soft">${view.teams ? T`Teams of two are fixed in this game. Partners win together.` : T`You can have one ally, from turn ${ALLIES_FROM}.`} ${T`Allies share the victory, do not shoot each other and can refuel at each other's planets.`}</p>${okBtn()}</div>`;
+  return `<div class="pad"><h2>${T`Rivals`}</h2>${target.join('')}<p class="soft">${view.teams ? T`Teams are fixed in this game. A team wins together.` : T`You can have one ally, from turn ${ALLIES_FROM}.`} ${T`Allies share the victory, do not shoot each other and can refuel at each other's planets.`}</p>${okBtn()}</div>`;
 }
 
 /* ---------- online ---------- */
@@ -404,6 +427,7 @@ const unread = () => net ? net.chat.filter(m => m.id > net!.read && m.seat !== M
 function netLine(): string {
   if (!net || view.winners) return '';
   const people = net.info.seats.filter(s => s.human && view.players[s.seat].alive), wait = people.filter(s => s.seat === ME ? !net!.ready : !s.ready);
+  if (net.info.game.daily) return `<p class="wait">${net.ready ? T`Done for today. You can still change everything until 23:59.` : T`Your move. You have until 23:59, ${timeLeft(net.info.game.deadline - net.info.now)} left.`} ${T`${people.length - wait.length} of ${people.length} ready.`}</p>`;
   return `<p class="wait">${net.ready ? T`You are ready. Waiting for ${esc(wait.map(s => s.name).join(', '))}.` : T`Your move. ${people.length - wait.length} of ${people.length} ready.`} ${T`The turn ends in ${timeLeft(net.info.game.deadline - net.info.now)} at the latest.`}</p>`;
 }
 async function openOnline(id: string) {
@@ -412,10 +436,10 @@ async function openOnline(id: string) {
     const info = await api<GameInfo>('get', { game: id });
     net = { id, info, ready: info.seats[info.me].ready, chat: info.chat, read: Number(remember('read' + id)) || 0, busy: false };
     ME = info.me; setNames(info.helpers);
-    begin({ base: info.view!, orders: info.orders!, lesson: learned() || info.game.turn > 1 ? null : 0 });
+    begin({ base: info.view!, orders: info.orders!, lesson: learned() || info.game.daily || info.game.turn > 1 ? null : 0 });
     // Show the paper when a turn has passed since the last visit.
     const last = Number(remember('turn' + id)) || 1;
-    if (info.game.turn > last) report(new Set()); else if (info.game.turn === 1 && learned()) help();
+    if (info.game.turn > last) report(new Set()); else if (info.game.turn === 1 && lesson === null && !remember('help' + id)) { remember('help' + id, 1); help(); }
     remember('turn' + id, info.game.turn);
     poll();
   } catch (e) { net = null; toast((e as Error).message); void online(openOnline); }
@@ -474,7 +498,9 @@ document.addEventListener('submit', async e => {
 });
 
 const visits = () => new Set(view.ships.filter(x => x.owner === ME && x.at !== null && planetById(view, x.at)!.uncle).map(x => `${x.id}:${x.at}`));
-function endTurn() {
+function endTurn(sure = false) {
+  // In the first turn a hasty tap should not be the end of looking around.
+  if (!sure && exploring() && !net?.ready) return popup(`<div class="pad"><h2>${T`Already done?`}</h2><p>${T`You have not seen everything yet: ${PLACES.filter((_, i) => !(places() >> i & 1)).length} of 5 places are left. Take your time, the first turn is made for looking around.`}</p><button class="hot" data-a="explore">${T`Keep looking around`}</button><button data-a="endnow">${T`End turn anyway`}</button></div>`);
   if (net) { aiming = []; send(!net.ready); render(); return; }
   const before = visits(), full = base!;
   base = resolveTurn(full, full.players.map(p => p.id === ME ? orders : p.alive ? botOrders(viewFor(full, p.id), p.id) : []));
@@ -504,15 +530,16 @@ function sendTo(p: Planet) {
   if (ok) { sel = aiming.length === 1 ? { kind: 'ship', id: aiming[0] } : sel; aiming = []; }
   render();
 }
-const menuHtml = () => `<div class="pad"><h2>${T`Menu`}</h2>${langSwitch()}<p class="soft">${net ? `${esc(net.info.game.name)}. ${T`Your orders are saved as you play.`}` : T`Your game saves itself in this browser.`}</p>${net ? `<button data-a="online">${T`My games`}</button>` : ''}<button data-a="help">${T`Rules`}</button><button data-a="restart">${T`Back to start screen`}</button>${okBtn(T`Keep playing`)}</div>`;
+const menuHtml = () => `<div class="pad"><h2>${T`Menu`}</h2>${langSwitch()}<p class="soft">${net ? `${esc(net.info.game.name)}. ${T`Your orders are saved as you play.`}` : T`Your game saves itself in this browser.`}</p>${net ? `<button data-a="online">${T`My games`}</button>` : ''}${net ? bellHtml(net.info.bell) : ''}<button data-a="help">${T`Rules`}</button><button data-a="restart">${T`Back to start screen`}</button>${okBtn(T`Keep playing`)}</div>`;
 function act(a: string) {
   const [cmd, x, y, z] = a.split(':'), id = Number(x);
+  if (cmd === 'design') discover('yard'); if (cmd === 'players') discover('rivals');
   switch (cmd) {
     case 'resume': { const s = load(); if (s) begin(s); return; }
     case 'online': queue = []; if (dlg.open) dlg.close(); base = null; net = null; clearTimeout(pollTimer); void online(openOnline); return;
     case 'chat': popup(chatHtml()); header(); return;
-    case 'learn': return start(1, false, TUTORIAL_SEED, 0);
-    case 'learned': coachSmall = false; lesson = lesson === STEPS.length - 1 ? null : lesson! + 1; if (lesson === null) remember('learned', 1); if (!net) save(); break;
+    case 'learn': return start(1, 0, TUTORIAL_SEED, 0);
+    case 'learned': coachSmall = false; lesson = lesson === STEPS.length - 1 ? null : lesson! + 1; if (lesson === null) { remember('learned', 1); remember('explored', 31); } if (!net) save(); break;
     case 'quit': lesson = null; remember('learned', 1); if (!net) save(); break;
     case 'sheet': if (Date.now() - swiped < 400) return; setSheet(x ? sheet + id : sheet ? 0 : 1); keepInView(); return;
     case 'back': sel = null; setSheet(Math.max(1, sheet)); break;
@@ -543,6 +570,8 @@ function act(a: string) {
       break;
     }
     case 'end': return endTurn();
+    case 'endnow': next(); return endTurn(true);
+    case 'explore': next(); setSheet(1); sel = null; aiming = []; break;
     case 'undo': if (orders.at(-1)?.t === 'seer') { toast(T`Big P does not give refunds.`); return; } orders.pop(); aiming = []; rebuild(); save(); if (sel?.kind === 'ship' && !shipById(view, sel.id)) sel = null; break;
     case 'cancel': aiming = []; if (sel) setSheet(1); break;
     case 'zoom': cam.z = clampZ(cam.z * id); return drawCam();

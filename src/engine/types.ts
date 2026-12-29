@@ -80,8 +80,10 @@ export interface GameState {
   scores: number[];
   /** Who has enough planets right now, and for how many turns in a row. */
   lead: { ids: number[]; turns: number } | null;
-  /** Fixed teams of two: players 0+1, 2+3, 4+5. */
+  /** Fixed teams. Neighbors in the list belong together: 0+1, 2+3, 4+5, or 0+1+2 and 3+4+5. */
   teams?: boolean;
+  /** Players per team, 2 when missing. */
+  teamSize?: 2 | 3;
   /** Missing until she arrives, null once she went home. */
   boss?: Boss | null;
   /** Helpers at work: hired in turn `from`, free for the same player again after HELPER_REST turns. */

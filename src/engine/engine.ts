@@ -36,26 +36,26 @@ export const restsUntil = (s: GameState, who: HelperId, player: number) => { con
 export const planetCount = (s: GameState, id: number) => s.planets.filter(p => p.owner === id).length;
 /** Planets needed for victory. Pairs that formed during the game need more than one player alone. */
 export const winTarget = (s: GameState, side = 1) =>
-  Math.ceil(s.planets.filter(p => !p.uncle).length * (WIN_SHARE[s.teams ? s.players.length / 2 : s.players.length] + (!s.teams && side > 1 ? ALLY_EXTRA : 0)));
+  Math.ceil(s.planets.filter(p => !p.uncle).length * (WIN_SHARE[s.teams ? s.players.length / (s.teamSize ?? 2) : s.players.length] + (!s.teams && side > 1 ? ALLY_EXTRA : 0)));
 const countScores = (s: GameState) => s.players.map(p => s.planets.filter(q => q.owner === p.id && q.colonists >= MIN_COLONY).length);
 /** Colonists that must land to take a planet. */
 export const troopsNeeded = (p: Planet) => Math.floor(p.colonists * 0.5 * (p.owner === null ? 1 : 1 + p.defense * 0.15)) + 1;
 /** Everybody on this player's side, including the player. */
 export const sideOf = (s: GameState, id: number) => s.players.filter(q => q.alive && allied(s, id, q.id)).map(q => q.id);
 
-/** The fixed partner in a team game. */
-export const partner = (id: number) => id ^ 1;
+/** Everybody in the same fixed team, including the player. */
+export const teamOf = (id: number, size = 2) => { const first = id - id % size; return Array.from({ length: size }, (_, i) => first + i); };
 
-export function newGame(opts: { players: { name: string; isBot: boolean }[]; seed: number; teams?: boolean }): GameState {
-  const n = opts.players.length;
+export function newGame(opts: { players: { name: string; isBot: boolean }[]; seed: number; teams?: boolean; teamSize?: 2 | 3 }): GameState {
+  const n = opts.players.length, size = opts.teamSize ?? 2;
   if (n < 2 || n > 6) throw new Error('A game needs 2 to 6 players');
-  if (opts.teams && (n % 2 || n < 4)) throw new Error('Teams need 4 or 6 players');
+  if (opts.teams && (n % size || n < 2 * size)) throw new Error('Teams need 4 or 6 players');
   // The map grows with the number of players, so distances stay the same.
   const total = 3 + n * PLANETS_EACH, width = Math.round(Math.sqrt(total * 26000 * 1.5) / 50) * 50, height = Math.round(width / 1.5 / 50) * 50;
   const s: GameState = {
     version: 3, turn: 1, seed: opts.seed | 0, nextId: 1, width, height,
     players: opts.players.map((p, id) => ({ id, name: p.name, isBot: p.isBot, color: COLORS[id], credits: 400, alive: true })),
-    planets: [], ships: [], pledges: opts.players.map((_, id) => opts.teams ? [partner(id)] : []), quests: [], completed: opts.players.map(() => []), news: [], gifts: [], winners: null, scores: [], lead: null, teams: !!opts.teams,
+    planets: [], ships: [], pledges: opts.players.map((_, id) => opts.teams ? teamOf(id, size).filter(i => i !== id) : []), quests: [], completed: opts.players.map(() => []), news: [], gifts: [], winners: null, scores: [], lead: null, teams: !!opts.teams, ...(opts.teams && size !== 2 ? { teamSize: size } : {}),
   };
   const names = [...PLANET_NAMES], roll = (from: number, to: number) => from + Math.floor(rand(s) * (to - from + 1));
   // Most planets are good at one metal and poor at the others, so hauling and trading matter.
@@ -73,7 +73,7 @@ export function newGame(opts: { players: { name: string; isBot: boolean }[]; see
   const seats = opts.players.map((_, i) => i);
   for (let i = seats.length - 1; i > 0; i--) { const j = Math.floor(rand(s) * (i + 1)); [seats[i], seats[j]] = [seats[j], seats[i]]; }
   // Teammates start next to each other.
-  if (opts.teams) seats.sort((a, b) => (a >> 1) - (b >> 1) || a - b);
+  if (opts.teams) seats.sort((a, b) => a - b);
   seats.forEach((owner, i) => {
     const a = spin + (i / n) * Math.PI * 2;
     const home = add(cx + Math.cos(a) * width * 0.39, cy + Math.sin(a) * height * 0.375,
@@ -433,7 +433,7 @@ function finish(s: GameState) {
   sides.sort((a, b) => rank(b) - rank(a) || people(b) - people(a));
   const best = sides[0] ?? [], rivals = s.players.some(p => p.alive && !best.includes(p.id));
   const win = (t: number[]) => {
-    s.winners = s.teams && t.length ? [t[0] & ~1, t[0] | 1] : t;
+    s.winners = s.teams && t.length ? teamOf(t[0], s.teamSize) : t;
     s.news.push({ kind: 'victory', to: null, text: `${s.winners.map(id => s.players[id].name).join(' and ')} won the galaxy!` });
   };
   if (!rivals || s.turn >= TURN_LIMIT) return win(best);
